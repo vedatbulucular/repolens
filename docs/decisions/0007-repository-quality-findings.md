@@ -15,7 +15,7 @@ Stage 5 uses deterministic fixed rules and documented heuristics. Each immutable
 
 The result includes both positive signals and improvement findings. Positive findings use `info` severity and make existing project strengths visible. Improvement severities are deliberately conservative because missing community or governance files can be reasonable for small repositories.
 
-No category or overall score is calculated in this stage. A score would require independently reviewed weights, caps, conflict handling, and versioning. The typed findings and summary counters can become inputs to that future scoring design without making today’s heuristics look more precise than they are.
+No category or overall score is calculated by the Stage 5 quality service. ADR 0008 adds a separate Stage 6 scoring service with independently reviewed weights, caps, conflict handling, and versioning. The typed findings and summary counters remain unchanged and are its only quality inputs.
 
 README and recognized CI files are opened only through the existing symlink-resistant `SafeContentReader`. Reads:
 
@@ -49,7 +49,7 @@ New worker results use schema version `3` and require both typed `code_structure
 ## Consequences
 
 - Findings are reproducible, testable, reviewable, and safe to expose through the API.
-- The result communicates strengths as well as improvement opportunities without claiming a health score.
+- The quality result communicates strengths and improvement opportunities independently of the health score added by ADR 0008.
 - Rules can reuse safe existing facts and selected bounded documents without another filesystem crawler.
 - Strict fixed text and numeric evidence limit expressiveness, but prevent untrusted content and diagnostics from leaking.
 - Heuristics can produce false positives or miss project-specific conventions; their thresholds and limitations must remain visible.

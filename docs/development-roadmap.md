@@ -146,20 +146,23 @@ Stage 3A-2B2 connects these modules to the production worker. Inventory runs ins
 
 ## Stage 6 — Scoring, reporting, and API completion
 
+**Status:** Health scoring complete; report exports remain future work.
+
 ### Scope
 
-- Define versioned category weights, score calculation, and the final report schema.
-- Persist derived findings, scores, summaries, and exports.
-- Add completed-result and error endpoints.
-- Generate equivalent JSON and Markdown reports.
-- Complete API and OpenAPI documentation for the analysis flow.
+- Define immutable category weights, finding-code penalties, occurrence caps, half-up score calculation, and fixed health bands.
+- Produce six category scores, a bounded weighted overall score, applied-rule explanations, and confidence/coverage without filesystem access.
+- Persist schema version 4 results and expose a typed `health_score` through the existing completed-result endpoint.
+- Continue reading schema versions 1 through 3 with fields introduced later returned as null.
+- Keep report exports, frontend integration, and generated explanations outside this delivery.
 
 ### Acceptance criteria
 
-- API responses validate against the documented report schema.
-- Stored reports include schema and scoring versions plus analyzed snapshot identity.
-- JSON and Markdown exports represent the same core facts, findings, and scores.
-- Source bodies and repository snapshots are absent from persistent records.
+- Every improvement finding code has an explicit rule; positive signals never add bonus points.
+- Duplicate findings and repeated file-level findings cannot apply unbounded penalties.
+- Category and overall scores remain integer values from 0 through 100 and are reproducible for reordered equivalent input.
+- API responses validate category weights, totals, applied rules, bands, coverage, and fixed warnings.
+- Source bodies, repository snapshots, private paths, secrets, commands, processing tokens, and raw policy objects are absent from persistent records.
 
 ## Stage 7 — Analysis dashboard
 

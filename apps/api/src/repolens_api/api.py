@@ -22,6 +22,7 @@ from repolens_api.schemas import (
     InventoryPayloadResponse,
     InventoryPayloadV2Response,
     InventoryPayloadV3Response,
+    InventoryPayloadV4Response,
     RepositoryResponse,
 )
 from repolens_api.services import (
@@ -70,8 +71,15 @@ def _analysis_result_response(
     result: AnalysisResult,
 ) -> AnalysisResultResponse:
     try:
-        payload: InventoryPayloadResponse | InventoryPayloadV2Response | InventoryPayloadV3Response
-        if result.schema_version == 3:
+        payload: (
+            InventoryPayloadResponse
+            | InventoryPayloadV2Response
+            | InventoryPayloadV3Response
+            | InventoryPayloadV4Response
+        )
+        if result.schema_version == 4:
+            payload = InventoryPayloadV4Response.model_validate(result.payload)
+        elif result.schema_version == 3:
             payload = InventoryPayloadV3Response.model_validate(result.payload)
         elif result.schema_version == 2:
             payload = InventoryPayloadV2Response.model_validate(result.payload)
@@ -100,6 +108,9 @@ def _analysis_result_response(
         ),
         quality_findings=(
             payload.quality_findings if isinstance(payload, InventoryPayloadV3Response) else None
+        ),
+        health_score=(
+            payload.health_score if isinstance(payload, InventoryPayloadV4Response) else None
         ),
         requested_at=_as_utc(analysis.requested_at),
         started_at=_optional_as_utc(analysis.started_at),

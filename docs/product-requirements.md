@@ -8,9 +8,9 @@ RepoLens is not a wrapper that sends an entire codebase to an AI model. Determin
 
 ## Current delivery scope
 
-The current Stage 5 delivery accepts and canonicalizes supported public GitHub repository URLs, persists repository identity and job state, and lets the worker shallow-clone only the stored canonical URL under strict process, filesystem, and container controls. While the temporary workspace exists, deterministic inventory produces bounded repository summary, language, important-file, technology, entry-point, and warning data. Bounded parsers then derive Python, TypeScript, and JavaScript declarations, imports, reliable export signals, file counters, and safe parse warnings. Fixed rules use those facts plus bounded README and CI signals to produce documentation, testing, governance, automation, maintainability, and onboarding findings.
+The current Stage 6 delivery accepts and canonicalizes supported public GitHub repository URLs, persists repository identity and job state, and lets the worker shallow-clone only the stored canonical URL under strict process, filesystem, and container controls. While the temporary workspace exists, deterministic inventory produces bounded repository summary, language, important-file, technology, entry-point, and warning data. Bounded parsers then derive Python, TypeScript, and JavaScript declarations, imports, reliable export signals, file counters, and safe parse warnings. Fixed rules use those facts plus bounded README and CI signals to produce documentation, testing, governance, automation, maintainability, and onboarding findings. A separate filesystem-free pass applies versioned finding-code penalties and returns explainable category scores, an overall score, a health band, and confidence/coverage.
 
-The worker contacts GitHub only through a hardened HTTPS Git clone. It is non-root, has a read-only root filesystem, no Linux capabilities, no-new-privileges, bounded writable tmpfs mounts, explicit resource limits, and separated data and egress networks. It never imports or executes repository content and never persists source, README, or CI text. Cleanup completes before the schema version 3 result and completed lifecycle transition are committed atomically. Schema versions 1 and 2 remain readable. Category scores, an overall health score, report exports, frontend integration, and AI remain unimplemented.
+The worker contacts GitHub only through a hardened HTTPS Git clone. It is non-root, has a read-only root filesystem, no Linux capabilities, no-new-privileges, bounded writable tmpfs mounts, explicit resource limits, and separated data and egress networks. It never imports or executes repository content and never persists source, README, or CI text. Cleanup completes before the schema version 4 result and completed lifecycle transition are committed atomically. Schema versions 1 through 3 remain readable. Report exports, frontend integration, and AI remain unimplemented.
 
 ## Target users
 
@@ -47,11 +47,11 @@ The worker contacts GitHub only through a hardened HTTPS Git clone. It is non-ro
 - **FR-08:** Extract bounded classes, functions, methods, imports, and reliable export signals from supported Python, TypeScript, and JavaScript files without executing them.
 - **FR-09:** Derive basic module-dependency and code-organization metadata within the explicitly supported languages.
 - **FR-10:** Generate deterministic documentation, testing, governance, automation, onboarding, and maintainability findings.
-- **FR-11:** Attach a stable rule ID, category, severity, fixed description, bounded machine-readable evidence, safe related paths, and recommendation to every finding. Score impact is added only when scoring is implemented.
+- **FR-11:** Attach a stable rule ID, category, severity, fixed description, bounded machine-readable evidence, safe related paths, and recommendation to every finding.
 
 ### Scoring and report delivery
 
-- **FR-12:** Calculate versioned category scores and an overall health score from documented deterministic rules.
+- **FR-12:** Calculate six bounded category scores and an integer overall health score from documented deterministic finding-code rules, occurrence caps, fixed weights, and half-up rounding.
 - **FR-13:** Identify important files and entry points and produce onboarding guidance grounded in analyzed facts.
 - **FR-14:** Prioritize improvements according to severity and score impact.
 - **FR-15:** Show analysis progress and the completed report in an accessible web dashboard.

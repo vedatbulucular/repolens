@@ -27,6 +27,24 @@ from repolens_api.quality_findings.contracts import (
     QualityWarningCode,
 )
 from repolens_api.quality_findings.policy import FINDING_TEXTS, POSITIVE_FINDING_CODES
+from repolens_api.scoring.contracts import (
+    SCORING_WARNING_MESSAGES,
+    CategorySummaryCode,
+    ConfidenceLevel,
+    HealthBand,
+    ScoringExplanationCode,
+    ScoringWarningCode,
+)
+from repolens_api.scoring.policy import (
+    DEFAULT_SCORING_POLICY,
+    HEALTH_BAND_MESSAGES,
+    WEIGHT_TOTAL,
+)
+from repolens_api.scoring.rules import (
+    category_summary_code,
+    health_band_for_score,
+    round_half_up,
+)
 
 
 def _relative_path(value: str) -> str:
@@ -402,6 +420,170 @@ class InventoryPayloadV3Response(InventoryPayloadV2Response):
     quality_findings: QualityFindingsResponse
 
 
+class AppliedScoringRuleResponse(InventoryPayloadModel):
+    """Typed explanation of one applied finding penalty."""
+
+    finding_code: QualityFindingCode
+    category: QualityCategory
+    occurrence_count: Annotated[int, Field(gt=0)]
+    scored_occurrence_count: Annotated[int, Field(gt=0)]
+    penalty_per_occurrence: Annotated[int, Field(gt=0, le=100)]
+    total_penalty: Annotated[int, Field(gt=0)]
+    explanation_code: ScoringExplanationCode
+
+
+class CategoryScoreResponse(InventoryPayloadModel):
+    """Typed explainable score for one quality category."""
+
+    category: QualityCategory
+    score: Annotated[int, Field(ge=0, le=100)]
+    weight: Annotated[int, Field(gt=0, le=100)]
+    weighted_contribution: Annotated[int, Field(ge=0, le=100)]
+    penalty_total: Annotated[int, Field(ge=0, le=100)]
+    improvement_finding_count: NonNegativeInt
+    positive_signal_count: NonNegativeInt
+    applied_rules: list[AppliedScoringRuleResponse]
+    summary_code: CategorySummaryCode
+
+    @model_validator(mode="after")
+    def validate_category_calculation(self) -> "CategoryScoreResponse":
+        """Reject an inconsistent category score or applied rule."""
+        policy_rules = {item.finding_code: item for item in DEFAULT_SCORING_POLICY.penalty_rules}
+        for applied in self.applied_rules:
+            policy = policy_rules.get(applied.finding_code)
+            if (
+                policy is None
+                or applied.category is not self.category
+                or policy.category is not self.category
+                or policy.explanation_code is not applied.explanation_code
+                or policy.penalty_points != applied.penalty_per_occurrence
+                or applied.scored_occurrence_count > applied.occurrence_count
+                or applied.scored_occurrence_count > policy.maximum_occurrences
+                or applied.total_penalty
+                != applied.scored_occurrence_count * applied.penalty_per_occurrence
+            ):
+                raise ValueError("invalid applied scoring rule")
+        expected_penalty = min(
+            100,
+            sum(item.total_penalty for item in self.applied_rules),
+        )
+        if (
+            self.penalty_total != expected_penalty
+            or self.score != 100 - expected_penalty
+            or self.weighted_contribution != round_half_up(self.score * self.weight, WEIGHT_TOTAL)
+            or self.summary_code is not category_summary_code(expected_penalty)
+            or len({item.finding_code for item in self.applied_rules}) != len(self.applied_rules)
+        ):
+            raise ValueError("invalid category score")
+        return self
+
+
+class ScoreCoverageResponse(InventoryPayloadModel):
+    """Typed summary of scoring data coverage."""
+
+    inventory_available: bool
+    code_structure_available: bool
+    quality_findings_available: bool
+    parsed_source_file_count: NonNegativeInt
+    parse_error_file_count: NonNegativeInt
+    quality_warning_count: NonNegativeInt
+    scoring_warning_count: NonNegativeInt
+    evaluated_category_count: NonNegativeInt
+
+
+class ScoringWarningResponse(InventoryPayloadModel):
+    """Typed safe scoring warning."""
+
+    code: ScoringWarningCode
+    finding_code: QualityFindingCode | None
+    category: QualityCategory | None
+    message: str
+
+    @model_validator(mode="after")
+    def validate_fixed_message(self) -> "ScoringWarningResponse":
+        """Reject warning text outside the fixed scoring contract."""
+        if self.message != SCORING_WARNING_MESSAGES[self.code]:
+            raise ValueError("invalid scoring warning message")
+        return self
+
+
+class RepositoryHealthScoreResponse(InventoryPayloadModel):
+    """Strict deterministic repository health-score payload."""
+
+    overall_score: Annotated[int, Field(ge=0, le=100)]
+    health_band: HealthBand
+    health_band_message: str
+    confidence: ConfidenceLevel
+    category_scores: list[CategoryScoreResponse]
+    coverage: ScoreCoverageResponse
+    total_penalty_points: NonNegativeInt
+    total_positive_signal_count: NonNegativeInt
+    warnings: list[ScoringWarningResponse]
+
+    @model_validator(mode="after")
+    def validate_health_score(self) -> "RepositoryHealthScoreResponse":
+        """Reject inconsistent weights, bands, totals, or coverage."""
+        scores = {item.category: item for item in self.category_scores}
+        weights = {item.category: item.weight for item in DEFAULT_SCORING_POLICY.category_weights}
+        expected_overall = round_half_up(
+            sum(item.score * item.weight for item in self.category_scores),
+            WEIGHT_TOTAL,
+        )
+        expected_band = health_band_for_score(
+            expected_overall,
+            DEFAULT_SCORING_POLICY.health_bands,
+        )
+        warning_keys = {(item.code, item.finding_code, item.category) for item in self.warnings}
+        if (
+            len(scores) != len(self.category_scores)
+            or set(scores) != set(QualityCategory)
+            or any(item.weight != weights[item.category] for item in self.category_scores)
+            or self.overall_score != expected_overall
+            or self.health_band is not expected_band.band
+            or self.health_band_message != HEALTH_BAND_MESSAGES[self.health_band]
+            or self.total_penalty_points != sum(item.penalty_total for item in self.category_scores)
+            or self.total_positive_signal_count
+            != sum(item.positive_signal_count for item in self.category_scores)
+            or not self.coverage.inventory_available
+            or not self.coverage.code_structure_available
+            or not self.coverage.quality_findings_available
+            or self.coverage.evaluated_category_count != len(QualityCategory)
+            or self.coverage.scoring_warning_count != len(self.warnings)
+            or len(warning_keys) != len(self.warnings)
+        ):
+            raise ValueError("invalid repository health score")
+        return self
+
+
+class InventoryPayloadV4Response(InventoryPayloadV3Response):
+    """Strict schema for version 4 repository health scoring."""
+
+    health_score: RepositoryHealthScoreResponse
+
+    @model_validator(mode="after")
+    def validate_scoring_input_alignment(self) -> "InventoryPayloadV4Response":
+        """Reject a health score that does not match its typed source results."""
+        coverage = self.health_score.coverage
+        applied_codes = {
+            applied.finding_code
+            for category in self.health_score.category_scores
+            for applied in category.applied_rules
+        }
+        quality_codes = {finding.code for finding in self.quality_findings.findings}
+        if (
+            coverage.parsed_source_file_count != self.code_structure.summary.parsed_file_count
+            or coverage.parse_error_file_count != self.code_structure.summary.parse_error_file_count
+            or coverage.quality_warning_count != len(self.quality_findings.warnings)
+            or not applied_codes <= quality_codes
+            or self.health_score.total_positive_signal_count
+            > self.quality_findings.summary.positive_signal_count
+            or sum(item.improvement_finding_count for item in self.health_score.category_scores)
+            > self.quality_findings.summary.improvement_finding_count
+        ):
+            raise ValueError("health score does not match its analysis inputs")
+        return self
+
+
 class AnalysisResultResponse(InventoryPayloadResponse):
     """Completed analysis result with lifecycle and repository metadata."""
 
@@ -410,6 +592,7 @@ class AnalysisResultResponse(InventoryPayloadResponse):
     repository: RepositoryResponse
     code_structure: CodeStructureResponse | None = None
     quality_findings: QualityFindingsResponse | None = None
+    health_score: RepositoryHealthScoreResponse | None = None
     requested_at: AwareDatetime
     started_at: AwareDatetime | None
     completed_at: AwareDatetime | None

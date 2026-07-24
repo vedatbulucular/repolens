@@ -18,7 +18,7 @@ from repolens_api import tasks
 from repolens_api.analysis_results import (
     AnalysisResultPersistenceError,
     PersistableAnalysisResult,
-    QualityAnalysisOutput,
+    ScoredAnalysisOutput,
 )
 from repolens_api.code_structure.contracts import CodeStructureResult, SourceStructureLimits
 from repolens_api.code_structure.errors import (
@@ -45,6 +45,21 @@ from repolens_api.quality_findings.errors import (
     QualityAnalysisLimitExceeded,
     QualityAnalysisTimeout,
     UnsafeQualityPath,
+)
+from repolens_api.scoring.contracts import (
+    SCORING_WARNING_MESSAGES,
+    RepositoryHealthScore,
+    ScoringLimits,
+    ScoringWarning,
+    ScoringWarningCode,
+)
+from repolens_api.scoring.errors import (
+    InvalidScoringInput,
+    InvalidScoringPolicy,
+    ScoringError,
+    ScoringFailed,
+    ScoringLimitExceeded,
+    ScoringTimeout,
 )
 from repolens_api.settings import Settings
 from repolens_api.tasks import process_analysis
@@ -101,12 +116,14 @@ def test_production_work_keeps_repository_until_inventory_then_cleans(
     inventory_result: InventoryResult,
     code_structure_result: CodeStructureResult,
     quality_findings_result: QualityFindingsResult,
+    health_score_result: RepositoryHealthScore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     events: list[str] = []
     observed_limits: list[InventoryLimits] = []
     observed_structure_limits: list[SourceStructureLimits] = []
     observed_quality_limits: list[QualityLimits] = []
+    observed_scoring_limits: list[ScoringLimits] = []
     repository_root = tmp_path / "repository"
 
     class FixtureAcquisitionService:
@@ -168,6 +185,17 @@ def test_production_work_keeps_repository_until_inventory_then_cleans(
             events.append("quality")
             return quality_findings_result
 
+    class FixtureScoringService:
+        def __init__(self, limits: ScoringLimits, **_kwargs: object) -> None:
+            observed_scoring_limits.append(limits)
+
+        def score(self, **kwargs: object) -> RepositoryHealthScore:
+            assert kwargs["inventory"] is inventory_result
+            assert kwargs["structure"] is code_structure_result
+            assert kwargs["quality"] is quality_findings_result
+            events.append("scoring")
+            return health_score_result
+
     monkeypatch.setattr(tasks, "RepositoryAcquisitionService", FixtureAcquisitionService)
     monkeypatch.setattr(tasks, "InventoryService", FixtureInventoryService)
     monkeypatch.setattr(tasks, "CodeStructureService", FixtureCodeStructureService)
@@ -176,6 +204,7 @@ def test_production_work_keeps_repository_until_inventory_then_cleans(
         "QualityFindingsService",
         FixtureQualityFindingsService,
     )
+    monkeypatch.setattr(tasks, "RepositoryScoringService", FixtureScoringService)
 
     result = asyncio.run(
         tasks._analyze_repository(
@@ -184,15 +213,17 @@ def test_production_work_keeps_repository_until_inventory_then_cleans(
         )
     )
 
-    assert isinstance(result, QualityAnalysisOutput)
-    assert result.schema_version == 3
+    assert isinstance(result, ScoredAnalysisOutput)
+    assert result.schema_version == 4
     assert result.inventory is inventory_result
     assert result.code_structure is code_structure_result
     assert result.quality_findings is quality_findings_result
-    assert events == ["acquired", "inventory", "structure", "quality", "cleanup"]
+    assert result.health_score is health_score_result
+    assert events == ["acquired", "inventory", "structure", "quality", "scoring", "cleanup"]
     assert observed_limits == [Settings().inventory_limits()]
     assert observed_structure_limits == [Settings().source_structure_limits()]
     assert observed_quality_limits == [Settings().quality_limits()]
+    assert observed_scoring_limits == [Settings().scoring_limits()]
     assert not repository_root.exists()
 
 
@@ -211,11 +242,16 @@ def test_production_work_keeps_repository_until_inventory_then_cleans(
         (QualityAnalysisLimitExceeded(), "quality_analysis_limit_exceeded"),
         (QualityAnalysisTimeout(), "quality_analysis_timeout"),
         (UnsafeQualityPath(), "unsafe_quality_path"),
+        (InvalidScoringInput(), "invalid_scoring_input"),
+        (InvalidScoringPolicy(), "invalid_scoring_policy"),
+        (ScoringLimitExceeded(), "scoring_limit_exceeded"),
+        (ScoringTimeout(), "scoring_timeout"),
+        (ScoringFailed(), "scoring_failed"),
     ],
 )
 def test_worker_records_safe_fatal_analysis_errors_without_result(
     test_sessions: async_sessionmaker[AsyncSession],
-    failure: InventoryError | SourceStructureError | QualityAnalysisError,
+    failure: InventoryError | SourceStructureError | QualityAnalysisError | ScoringError,
     expected_code: str,
 ) -> None:
     analysis = asyncio.run(_create_analysis(test_sessions))
@@ -318,6 +354,57 @@ def test_manifest_warning_is_persisted_and_analysis_completes(
             "code": "file_unreadable",
             "relative_path": "docs/notes.txt",
             "message": "The file content could not be read safely.",
+        }
+    ]
+
+
+def test_scoring_warning_is_persisted_and_analysis_completes(
+    test_sessions: async_sessionmaker[AsyncSession],
+    scored_analysis_output: ScoredAnalysisOutput,
+) -> None:
+    analysis = asyncio.run(_create_analysis(test_sessions))
+    warning = ScoringWarning(
+        code=ScoringWarningCode.SCORING_CONFIDENCE_REDUCED,
+        finding_code=None,
+        category=None,
+        message=SCORING_WARNING_MESSAGES[ScoringWarningCode.SCORING_CONFIDENCE_REDUCED],
+    )
+    health = scored_analysis_output.health_score
+    output = replace(
+        scored_analysis_output,
+        health_score=replace(
+            health,
+            coverage=replace(health.coverage, scoring_warning_count=1),
+            warnings=(warning,),
+        ),
+    )
+
+    async def analyze(
+        _analysis_id: UUID,
+        _canonical_url: str,
+    ) -> PersistableAnalysisResult:
+        return output
+
+    asyncio.run(
+        process_analysis(
+            analysis.id,
+            "delivery-owner",
+            sessions=test_sessions,
+            work=analyze,
+        )
+    )
+
+    persisted, result = asyncio.run(_load_state(test_sessions, analysis.id))
+    assert persisted.status is AnalysisStatus.COMPLETED
+    assert result is not None
+    health_payload = result.payload["health_score"]
+    assert isinstance(health_payload, dict)
+    assert health_payload["warnings"] == [
+        {
+            "code": "scoring_confidence_reduced",
+            "finding_code": None,
+            "category": None,
+            "message": SCORING_WARNING_MESSAGES[ScoringWarningCode.SCORING_CONFIDENCE_REDUCED],
         }
     ]
 
@@ -451,12 +538,12 @@ def test_commit_redelivery_is_noop_and_keeps_single_result(
 def test_real_worker_result_is_available_through_typed_endpoint(
     api_client: TestClient,
     test_sessions: async_sessionmaker[AsyncSession],
-    quality_analysis_output: QualityAnalysisOutput,
+    scored_analysis_output: ScoredAnalysisOutput,
 ) -> None:
     analysis = asyncio.run(_create_analysis(test_sessions))
 
     async def analyze(_analysis_id: UUID, _canonical_url: str) -> PersistableAnalysisResult:
-        return quality_analysis_output
+        return scored_analysis_output
 
     asyncio.run(
         process_analysis(
@@ -477,11 +564,13 @@ def test_real_worker_result_is_available_through_typed_endpoint(
     assert body["technologies"][0]["name"] == "FastAPI"
     assert body["entry_points"][0]["relative_path"] == "src/main.py"
     assert body["warnings"][0]["code"] == "file_unreadable"
-    assert body["result_schema_version"] == 3
+    assert body["result_schema_version"] == 4
     assert body["code_structure"]["symbols"][0]["name"] == "create_app"
     assert body["code_structure"]["imports"][0]["module"] == "fastapi"
     assert body["quality_findings"]["summary"]["total_finding_count"] == 1
     assert body["quality_findings"]["findings"][0]["code"] == "documentation_present"
+    assert body["health_score"]["overall_score"] == 100
+    assert len(body["health_score"]["category_scores"]) == 6
     for forbidden in (
         "delivery-owner",
         "/tmp/repolens-workspaces",

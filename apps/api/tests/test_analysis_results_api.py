@@ -14,6 +14,7 @@ from repolens_api import api
 from repolens_api.analysis_results import (
     AnalysisOutput,
     QualityAnalysisOutput,
+    ScoredAnalysisOutput,
     serialize_inventory_result,
 )
 from repolens_api.inventory.contracts import InventoryResult
@@ -175,6 +176,7 @@ def test_completed_analysis_returns_typed_result(
     assert body["warnings"][0]["code"] == "file_unreadable"
     assert body["code_structure"] is None
     assert body["quality_findings"] is None
+    assert body["health_score"] is None
     assert body["requested_at"] == "2026-07-23T10:00:00Z"
     assert body["started_at"] == "2026-07-23T10:01:00Z"
     assert body["completed_at"] == "2026-07-23T10:02:00Z"
@@ -233,6 +235,7 @@ def test_completed_analysis_returns_typed_version_two_structure(
     assert body["code_structure"]["imports"][0]["module"] == "fastapi"
     assert body["code_structure"]["warnings"][0]["code"] == "source_syntax_error"
     assert body["quality_findings"] is None
+    assert body["health_score"] is None
     assert "PRIVATE_SOURCE_BODY" not in response.text
     assert "/tmp/repolens-workspaces" not in response.text
 
@@ -281,6 +284,7 @@ def test_completed_analysis_returns_typed_version_three_quality_findings(
     assert quality["summary"]["total_finding_count"] == 1
     assert quality["findings"][0]["code"] == "documentation_present"
     assert quality["findings"][0]["related_paths"] == ["README.md"]
+    assert body["health_score"] is None
     assert "PRIVATE_SOURCE_BODY" not in response.text
     assert "processing-token" not in response.text
 
@@ -296,6 +300,105 @@ def test_version_three_payload_requires_quality_findings(
             status=AnalysisStatus.COMPLETED,
             payload=serialize_inventory_result(analysis_output),
             schema_version=3,
+        )
+    )
+
+    response = api_client.get(f"/api/v1/analyses/{analysis_id}/result")
+
+    assert response.status_code == 500
+    assert response.json()["type"] == "analysis_result_invalid"
+
+
+def test_completed_analysis_returns_typed_version_four_health_score(
+    api_client: TestClient,
+    test_sessions: async_sessionmaker[AsyncSession],
+    scored_analysis_output: ScoredAnalysisOutput,
+) -> None:
+    analysis_id = asyncio.run(
+        _create_analysis(
+            test_sessions,
+            status=AnalysisStatus.COMPLETED,
+            payload=serialize_inventory_result(scored_analysis_output),
+            schema_version=4,
+        )
+    )
+
+    response = api_client.get(f"/api/v1/analyses/{analysis_id}/result")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["result_schema_version"] == 4
+    assert body["code_structure"] is not None
+    assert body["quality_findings"] is not None
+    health = body["health_score"]
+    assert health["overall_score"] == 100
+    assert health["health_band"] == "excellent"
+    assert health["confidence"] in {"high", "medium", "low"}
+    assert len(health["category_scores"]) == 6
+    assert all(0 <= item["score"] <= 100 for item in health["category_scores"])
+    assert "penalty_rules" not in response.text
+    assert "processing-token" not in response.text
+
+
+def test_version_four_payload_requires_health_score(
+    api_client: TestClient,
+    test_sessions: async_sessionmaker[AsyncSession],
+    quality_analysis_output: QualityAnalysisOutput,
+) -> None:
+    analysis_id = asyncio.run(
+        _create_analysis(
+            test_sessions,
+            status=AnalysisStatus.COMPLETED,
+            payload=serialize_inventory_result(quality_analysis_output),
+            schema_version=4,
+        )
+    )
+
+    response = api_client.get(f"/api/v1/analyses/{analysis_id}/result")
+
+    assert response.status_code == 500
+    assert response.json()["type"] == "analysis_result_invalid"
+
+
+def test_version_four_payload_rejects_invalid_health_band_without_leakage(
+    api_client: TestClient,
+    test_sessions: async_sessionmaker[AsyncSession],
+    scored_analysis_output: ScoredAnalysisOutput,
+) -> None:
+    payload = serialize_inventory_result(scored_analysis_output)
+    health = cast(dict[str, object], payload["health_score"])
+    health["health_band"] = "private-health-band"
+    analysis_id = asyncio.run(
+        _create_analysis(
+            test_sessions,
+            status=AnalysisStatus.COMPLETED,
+            payload=payload,
+            schema_version=4,
+        )
+    )
+
+    response = api_client.get(f"/api/v1/analyses/{analysis_id}/result")
+
+    assert response.status_code == 500
+    assert response.json()["type"] == "analysis_result_invalid"
+    assert "private-health-band" not in response.text
+
+
+def test_version_four_payload_rejects_inconsistent_coverage(
+    api_client: TestClient,
+    test_sessions: async_sessionmaker[AsyncSession],
+    scored_analysis_output: ScoredAnalysisOutput,
+) -> None:
+    payload = serialize_inventory_result(scored_analysis_output)
+    health = cast(dict[str, object], payload["health_score"])
+    coverage = cast(dict[str, object], health["coverage"])
+    coverage["parsed_source_file_count"] = 99
+    analysis_id = asyncio.run(
+        _create_analysis(
+            test_sessions,
+            status=AnalysisStatus.COMPLETED,
+            payload=payload,
+            schema_version=4,
         )
     )
 
@@ -455,6 +558,7 @@ def test_openapi_documents_typed_result_and_problem_responses() -> None:
         "warnings",
         "code_structure",
         "quality_findings",
+        "health_score",
         "requested_at",
         "started_at",
         "completed_at",

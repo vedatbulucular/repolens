@@ -23,14 +23,30 @@ from repolens_api.quality_findings.contracts import (
     QualityWarning,
 )
 from repolens_api.quality_findings.policy import FINDING_TEXTS, POSITIVE_FINDING_CODES
+from repolens_api.scoring.contracts import (
+    SCORING_WARNING_MESSAGES,
+    RepositoryHealthScore,
+)
+from repolens_api.scoring.policy import (
+    DEFAULT_SCORING_POLICY,
+    HEALTH_BAND_MESSAGES,
+    WEIGHT_TOTAL,
+)
+from repolens_api.scoring.rules import (
+    category_summary_code,
+    health_band_for_score,
+    round_half_up,
+)
 
-ANALYSIS_RESULT_SCHEMA_VERSION = 3
+ANALYSIS_RESULT_SCHEMA_VERSION = 4
+QUALITY_FINDINGS_SCHEMA_VERSION = 3
 SOURCE_STRUCTURE_SCHEMA_VERSION = 2
 LEGACY_INVENTORY_SCHEMA_VERSION = 1
 SUPPORTED_RESULT_SCHEMA_VERSIONS = frozenset(
     {
         LEGACY_INVENTORY_SCHEMA_VERSION,
         SOURCE_STRUCTURE_SCHEMA_VERSION,
+        QUALITY_FINDINGS_SCHEMA_VERSION,
         ANALYSIS_RESULT_SCHEMA_VERSION,
     }
 )
@@ -95,7 +111,20 @@ class QualityAnalysisOutput:
     quality_findings: QualityFindingsResult
 
 
-type PersistableAnalysisResult = InventoryResult | AnalysisOutput | QualityAnalysisOutput
+@dataclass(frozen=True, slots=True)
+class ScoredAnalysisOutput:
+    """Version 4 worker output including deterministic health scoring."""
+
+    schema_version: int
+    inventory: InventoryResult
+    code_structure: CodeStructureResult
+    quality_findings: QualityFindingsResult
+    health_score: RepositoryHealthScore
+
+
+type PersistableAnalysisResult = (
+    InventoryResult | AnalysisOutput | QualityAnalysisOutput | ScoredAnalysisOutput
+)
 
 
 def serialize_inventory_result(result: PersistableAnalysisResult) -> dict[str, object]:
@@ -108,6 +137,10 @@ def serialize_inventory_result(result: PersistableAnalysisResult) -> dict[str, o
             )
             or (
                 isinstance(result, QualityAnalysisOutput)
+                and result.schema_version != QUALITY_FINDINGS_SCHEMA_VERSION
+            )
+            or (
+                isinstance(result, ScoredAnalysisOutput)
                 and result.schema_version != ANALYSIS_RESULT_SCHEMA_VERSION
             )
             or (
@@ -120,7 +153,10 @@ def serialize_inventory_result(result: PersistableAnalysisResult) -> dict[str, o
             )
         inventory = (
             result.inventory
-            if isinstance(result, (AnalysisOutput, QualityAnalysisOutput))
+            if isinstance(
+                result,
+                (AnalysisOutput, QualityAnalysisOutput, ScoredAnalysisOutput),
+            )
             else result
         )
         payload: dict[str, object] = {
@@ -204,10 +240,38 @@ def serialize_inventory_result(result: PersistableAnalysisResult) -> dict[str, o
                 for item in inventory.warnings
             ],
         }
-        if isinstance(result, (AnalysisOutput, QualityAnalysisOutput)):
+        if isinstance(
+            result,
+            (AnalysisOutput, QualityAnalysisOutput, ScoredAnalysisOutput),
+        ):
             payload["code_structure"] = _serialize_code_structure(result.code_structure)
-        if isinstance(result, QualityAnalysisOutput):
+        if isinstance(result, (QualityAnalysisOutput, ScoredAnalysisOutput)):
             payload["quality_findings"] = _serialize_quality_findings(result.quality_findings)
+        if isinstance(result, ScoredAnalysisOutput):
+            coverage = result.health_score.coverage
+            applied_codes = {
+                applied.finding_code
+                for category in result.health_score.category_scores
+                for applied in category.applied_rules
+            }
+            quality_codes = {finding.code for finding in result.quality_findings.findings}
+            if (
+                coverage.parsed_source_file_count != result.code_structure.summary.parsed_file_count
+                or coverage.parse_error_file_count
+                != result.code_structure.summary.parse_error_file_count
+                or coverage.quality_warning_count != len(result.quality_findings.warnings)
+                or not applied_codes <= quality_codes
+                or result.health_score.total_positive_signal_count
+                > result.quality_findings.summary.positive_signal_count
+                or sum(
+                    item.improvement_finding_count for item in result.health_score.category_scores
+                )
+                > result.quality_findings.summary.improvement_finding_count
+            ):
+                raise AnalysisResultSerializationError(
+                    AnalysisResultErrorCode.RESULT_SERIALIZATION_FAILED
+                )
+            payload["health_score"] = _serialize_health_score(result.health_score)
         _validate_json_value(payload)
     except AnalysisResultSerializationError:
         raise
@@ -358,8 +422,185 @@ def _serialize_quality_warning(warning: QualityWarning) -> dict[str, object]:
     }
 
 
+def _serialize_health_score(result: RepositoryHealthScore) -> dict[str, object]:
+    weights = {item.category: item.weight for item in DEFAULT_SCORING_POLICY.category_weights}
+    penalty_rules = {item.finding_code: item for item in DEFAULT_SCORING_POLICY.penalty_rules}
+    category_scores = {item.category: item for item in result.category_scores}
+    if len(category_scores) != len(result.category_scores) or set(category_scores) != set(
+        QualityCategory
+    ):
+        raise AnalysisResultSerializationError(AnalysisResultErrorCode.RESULT_SERIALIZATION_FAILED)
+
+    serialized_categories: list[dict[str, object]] = []
+    for category in QualityCategory:
+        item = category_scores[category]
+        applied_rules: list[dict[str, object]] = []
+        for applied in item.applied_rules:
+            policy_rule = penalty_rules.get(applied.finding_code)
+            if (
+                policy_rule is None
+                or applied.category is not category
+                or policy_rule.category is not category
+                or policy_rule.explanation_code is None
+                or applied.explanation_code is not policy_rule.explanation_code
+                or applied.penalty_per_occurrence != policy_rule.penalty_points
+                or _nonnegative_integer(applied.occurrence_count) == 0
+                or _nonnegative_integer(applied.scored_occurrence_count) == 0
+                or applied.scored_occurrence_count > applied.occurrence_count
+                or applied.scored_occurrence_count > policy_rule.maximum_occurrences
+                or applied.total_penalty
+                != applied.scored_occurrence_count * applied.penalty_per_occurrence
+            ):
+                raise AnalysisResultSerializationError(
+                    AnalysisResultErrorCode.RESULT_SERIALIZATION_FAILED
+                )
+            applied_rules.append(
+                {
+                    "finding_code": applied.finding_code.value,
+                    "category": applied.category.value,
+                    "occurrence_count": applied.occurrence_count,
+                    "scored_occurrence_count": applied.scored_occurrence_count,
+                    "penalty_per_occurrence": applied.penalty_per_occurrence,
+                    "total_penalty": applied.total_penalty,
+                    "explanation_code": applied.explanation_code.value,
+                }
+            )
+        expected_penalty = min(
+            100,
+            sum(rule.total_penalty for rule in item.applied_rules),
+        )
+        if (
+            _bounded_score(item.score) != item.score
+            or item.weight != weights[category]
+            or item.weight <= 0
+            or item.weighted_contribution != round_half_up(item.score * item.weight, WEIGHT_TOTAL)
+            or item.penalty_total != expected_penalty
+            or item.score != 100 - item.penalty_total
+            or item.summary_code is not category_summary_code(item.penalty_total)
+        ):
+            raise AnalysisResultSerializationError(
+                AnalysisResultErrorCode.RESULT_SERIALIZATION_FAILED
+            )
+        serialized_categories.append(
+            {
+                "category": category.value,
+                "score": item.score,
+                "weight": item.weight,
+                "weighted_contribution": item.weighted_contribution,
+                "penalty_total": item.penalty_total,
+                "improvement_finding_count": _nonnegative_integer(item.improvement_finding_count),
+                "positive_signal_count": _nonnegative_integer(item.positive_signal_count),
+                "applied_rules": applied_rules,
+                "summary_code": item.summary_code.value,
+            }
+        )
+
+    expected_overall = round_half_up(
+        sum(item.score * item.weight for item in result.category_scores),
+        WEIGHT_TOTAL,
+    )
+    band = health_band_for_score(
+        expected_overall,
+        DEFAULT_SCORING_POLICY.health_bands,
+    )
+    coverage_values = (
+        result.coverage.parsed_source_file_count,
+        result.coverage.parse_error_file_count,
+        result.coverage.quality_warning_count,
+        result.coverage.scoring_warning_count,
+        result.coverage.evaluated_category_count,
+    )
+    if (
+        _bounded_score(result.overall_score) != result.overall_score
+        or result.overall_score != expected_overall
+        or result.health_band is not band.band
+        or result.health_band_message != HEALTH_BAND_MESSAGES[result.health_band]
+        or result.total_penalty_points != sum(item.penalty_total for item in result.category_scores)
+        or result.total_positive_signal_count
+        != sum(item.positive_signal_count for item in result.category_scores)
+        or any(_nonnegative_integer(value) != value for value in coverage_values)
+        or result.coverage.evaluated_category_count != len(QualityCategory)
+        or result.coverage.scoring_warning_count != len(result.warnings)
+        or not all(
+            isinstance(value, bool)
+            for value in (
+                result.coverage.inventory_available,
+                result.coverage.code_structure_available,
+                result.coverage.quality_findings_available,
+            )
+        )
+        or not all(
+            (
+                result.coverage.inventory_available,
+                result.coverage.code_structure_available,
+                result.coverage.quality_findings_available,
+            )
+        )
+    ):
+        raise AnalysisResultSerializationError(AnalysisResultErrorCode.RESULT_SERIALIZATION_FAILED)
+
+    warnings: list[dict[str, object]] = []
+    warning_keys: set[tuple[str, str, str]] = set()
+    for warning in result.warnings:
+        if SCORING_WARNING_MESSAGES.get(warning.code) != warning.message:
+            raise AnalysisResultSerializationError(
+                AnalysisResultErrorCode.RESULT_SERIALIZATION_FAILED
+            )
+        key = (
+            warning.code.value,
+            warning.finding_code.value if warning.finding_code else "",
+            warning.category.value if warning.category else "",
+        )
+        if key in warning_keys:
+            raise AnalysisResultSerializationError(
+                AnalysisResultErrorCode.RESULT_SERIALIZATION_FAILED
+            )
+        warning_keys.add(key)
+        warnings.append(
+            {
+                "code": warning.code.value,
+                "finding_code": (
+                    warning.finding_code.value if warning.finding_code is not None else None
+                ),
+                "category": (warning.category.value if warning.category is not None else None),
+                "message": _safe_text(warning.message, maximum=1_024),
+            }
+        )
+
+    return {
+        "overall_score": result.overall_score,
+        "health_band": result.health_band.value,
+        "health_band_message": _safe_text(
+            result.health_band_message,
+            maximum=1_024,
+        ),
+        "confidence": result.confidence.value,
+        "category_scores": serialized_categories,
+        "coverage": {
+            "inventory_available": result.coverage.inventory_available,
+            "code_structure_available": result.coverage.code_structure_available,
+            "quality_findings_available": result.coverage.quality_findings_available,
+            "parsed_source_file_count": result.coverage.parsed_source_file_count,
+            "parse_error_file_count": result.coverage.parse_error_file_count,
+            "quality_warning_count": result.coverage.quality_warning_count,
+            "scoring_warning_count": result.coverage.scoring_warning_count,
+            "evaluated_category_count": result.coverage.evaluated_category_count,
+        },
+        "total_penalty_points": _nonnegative_integer(result.total_penalty_points),
+        "total_positive_signal_count": _nonnegative_integer(result.total_positive_signal_count),
+        "warnings": warnings,
+    }
+
+
 def _nonnegative_integer(value: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise AnalysisResultSerializationError(AnalysisResultErrorCode.RESULT_SERIALIZATION_FAILED)
+    return value
+
+
+def _bounded_score(value: int) -> int:
+    value = _nonnegative_integer(value)
+    if value > 100:
         raise AnalysisResultSerializationError(AnalysisResultErrorCode.RESULT_SERIALIZATION_FAILED)
     return value
 
