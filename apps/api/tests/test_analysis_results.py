@@ -11,12 +11,14 @@ from repolens_api.analysis_results import (
     AnalysisResultErrorCode,
     AnalysisResultSerializationError,
     QualityAnalysisOutput,
+    ScoredAnalysisOutput,
     deterministic_json_bytes,
     prepare_inventory_result,
     serialize_inventory_result,
 )
 from repolens_api.inventory.contracts import InventoryResult
 from repolens_api.quality_findings.contracts import QualityFindingCode
+from repolens_api.scoring.contracts import HealthBand
 
 
 def test_serializer_emits_only_explicit_json_compatible_fields(
@@ -102,6 +104,42 @@ def test_version_three_serializer_adds_typed_quality_findings(
     assert quality["warnings"] == []
 
 
+def test_version_four_serializer_adds_only_typed_health_score(
+    scored_analysis_output: ScoredAnalysisOutput,
+) -> None:
+    payload = serialize_inventory_result(scored_analysis_output)
+
+    assert set(payload) == {
+        "repository_summary",
+        "languages",
+        "important_files",
+        "technologies",
+        "entry_points",
+        "warnings",
+        "code_structure",
+        "quality_findings",
+        "health_score",
+    }
+    health = cast(dict[str, object], payload["health_score"])
+    assert set(health) == {
+        "overall_score",
+        "health_band",
+        "health_band_message",
+        "confidence",
+        "category_scores",
+        "coverage",
+        "total_penalty_points",
+        "total_positive_signal_count",
+        "warnings",
+    }
+    assert health["overall_score"] == 100
+    assert health["health_band"] == "excellent"
+    categories = cast(list[dict[str, object]], health["category_scores"])
+    assert len(categories) == 6
+    assert all(0 <= cast(int, item["score"]) <= 100 for item in categories)
+    assert "penalty_rules" not in health
+
+
 def test_deterministic_json_bytes_are_equal_for_the_same_logical_result(
     inventory_result: InventoryResult,
 ) -> None:
@@ -130,6 +168,16 @@ def test_version_three_serialization_is_deterministic(
     second = prepare_inventory_result(quality_analysis_output, max_result_bytes=30_000)
 
     assert first.schema_version == 3
+    assert first.json_bytes == second.json_bytes
+
+
+def test_version_four_serialization_is_deterministic(
+    scored_analysis_output: ScoredAnalysisOutput,
+) -> None:
+    first = prepare_inventory_result(scored_analysis_output, max_result_bytes=40_000)
+    second = prepare_inventory_result(scored_analysis_output, max_result_bytes=40_000)
+
+    assert first.schema_version == 4
     assert first.json_bytes == second.json_bytes
 
 
@@ -310,6 +358,62 @@ def test_version_three_output_contains_no_document_content_or_tokens(
         "processing-token-private",
         "/tmp/repolens-workspaces",
         r"C:\private",
+    ):
+        assert forbidden not in serialized
+
+
+def test_version_four_rejects_invalid_score_and_band(
+    scored_analysis_output: ScoredAnalysisOutput,
+) -> None:
+    health = scored_analysis_output.health_score
+    invalid_score = replace(health, overall_score=101)
+    invalid_band = replace(health, health_band=cast(HealthBand, "private_band"))
+
+    for invalid in (invalid_score, invalid_band):
+        with pytest.raises(AnalysisResultSerializationError) as raised:
+            serialize_inventory_result(replace(scored_analysis_output, health_score=invalid))
+        assert raised.value.code is AnalysisResultErrorCode.RESULT_SERIALIZATION_FAILED
+        assert "private" not in str(raised.value)
+
+
+def test_version_four_rejects_coverage_that_disagrees_with_structure(
+    scored_analysis_output: ScoredAnalysisOutput,
+) -> None:
+    health = scored_analysis_output.health_score
+    invalid = replace(
+        scored_analysis_output,
+        health_score=replace(
+            health,
+            coverage=replace(
+                health.coverage,
+                parsed_source_file_count=health.coverage.parsed_source_file_count + 1,
+            ),
+        ),
+    )
+
+    with pytest.raises(AnalysisResultSerializationError) as raised:
+        serialize_inventory_result(invalid)
+
+    assert raised.value.code is AnalysisResultErrorCode.RESULT_SERIALIZATION_FAILED
+
+
+def test_version_four_output_contains_no_policy_or_sensitive_values(
+    scored_analysis_output: ScoredAnalysisOutput,
+) -> None:
+    serialized = prepare_inventory_result(
+        scored_analysis_output,
+        max_result_bytes=40_000,
+    ).json_bytes.decode("utf-8")
+
+    for forbidden in (
+        "PRIVATE README PARAGRAPH",
+        "run-private-command --token secret",
+        "processing-token-private",
+        "/tmp/repolens-workspaces",
+        r"C:\private",
+        "penalty_rules",
+        "category_weights",
+        "SCORING_POLICY_VERSION",
     ):
         assert forbidden not in serialized
 

@@ -14,7 +14,11 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from repolens_api.analysis_results import AnalysisOutput, QualityAnalysisOutput
+from repolens_api.analysis_results import (
+    AnalysisOutput,
+    QualityAnalysisOutput,
+    ScoredAnalysisOutput,
+)
 from repolens_api.api import get_analysis_dispatcher
 from repolens_api.code_structure.contracts import (
     CodeStructureResult,
@@ -58,6 +62,8 @@ from repolens_api.quality_findings.contracts import (
     QualitySummary,
 )
 from repolens_api.quality_findings.policy import FINDING_TEXTS
+from repolens_api.scoring.contracts import RepositoryHealthScore, ScoringLimits
+from repolens_api.scoring.service import RepositoryScoringService
 
 
 async def _create_schema(engine: AsyncEngine) -> None:
@@ -278,6 +284,43 @@ def quality_analysis_output(
         inventory=inventory_result,
         code_structure=code_structure_result,
         quality_findings=quality_findings_result,
+    )
+
+
+@pytest.fixture
+def health_score_result(
+    inventory_result: InventoryResult,
+    code_structure_result: CodeStructureResult,
+    quality_findings_result: QualityFindingsResult,
+) -> RepositoryHealthScore:
+    """Return a deterministic all-positive repository health score."""
+    return RepositoryScoringService(
+        ScoringLimits(
+            timeout_seconds=5,
+            max_applied_rules=200,
+            max_warnings=100,
+        )
+    ).score(
+        inventory=inventory_result,
+        structure=code_structure_result,
+        quality=quality_findings_result,
+    )
+
+
+@pytest.fixture
+def scored_analysis_output(
+    inventory_result: InventoryResult,
+    code_structure_result: CodeStructureResult,
+    quality_findings_result: QualityFindingsResult,
+    health_score_result: RepositoryHealthScore,
+) -> ScoredAnalysisOutput:
+    """Return the current version 4 persisted worker output."""
+    return ScoredAnalysisOutput(
+        schema_version=4,
+        inventory=inventory_result,
+        code_structure=code_structure_result,
+        quality_findings=quality_findings_result,
+        health_score=health_score_result,
     )
 
 

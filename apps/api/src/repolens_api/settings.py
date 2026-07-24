@@ -11,6 +11,7 @@ from repolens_api.acquisition.contracts import AcquisitionLimits
 from repolens_api.code_structure.contracts import SourceStructureLimits
 from repolens_api.inventory.contracts import InventoryLimits
 from repolens_api.quality_findings.contracts import QualityLimits
+from repolens_api.scoring.contracts import ScoringLimits
 
 
 class Settings(BaseSettings):
@@ -61,6 +62,9 @@ class Settings(BaseSettings):
     max_quality_related_paths: int = 20
     max_quality_evidence_items: int = 20
     max_document_read_bytes: int = 262_144
+    scoring_timeout_seconds: int = 5
+    max_applied_scoring_rules: int = 200
+    max_scoring_warnings: int = 100
     max_result_bytes: int = 2_097_152
 
     @model_validator(mode="after")
@@ -149,6 +153,13 @@ class Settings(BaseSettings):
             raise ValueError("quality analysis limits must be positive")
         if self.max_document_read_bytes > self.max_file_bytes:
             raise ValueError("quality document read limit cannot exceed acquisition file limit")
+        scoring_limits = (
+            self.scoring_timeout_seconds,
+            self.max_applied_scoring_rules,
+            self.max_scoring_warnings,
+        )
+        if any(limit <= 0 for limit in scoring_limits):
+            raise ValueError("scoring limits must be positive")
         if self.max_result_bytes <= 0:
             raise ValueError("result byte limit must be positive")
         return self
@@ -205,6 +216,14 @@ class Settings(BaseSettings):
             max_related_paths=self.max_quality_related_paths,
             max_evidence_items=self.max_quality_evidence_items,
             max_document_read_bytes=self.max_document_read_bytes,
+        )
+
+    def scoring_limits(self) -> ScoringLimits:
+        """Return the immutable limits used by repository health scoring."""
+        return ScoringLimits(
+            timeout_seconds=self.scoring_timeout_seconds,
+            max_applied_rules=self.max_applied_scoring_rules,
+            max_warnings=self.max_scoring_warnings,
         )
 
 

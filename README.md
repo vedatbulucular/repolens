@@ -14,9 +14,9 @@ RepoLens is intended to help students, junior developers, open-source maintainer
 
 ## Development status
 
-RepoLens has completed **Stage 5: deterministic repository-quality findings**. The repository contains the Stage 0 foundation, the Stage 1 analysis lifecycle, hardened temporary repository acquisition, deterministic inventory and technology detection, bounded Python, TypeScript, and JavaScript structure extraction, and evidence-backed project-readiness findings.
+RepoLens has completed **Stage 6: deterministic repository health scoring**. The repository contains the Stage 0 foundation, the Stage 1 analysis lifecycle, hardened temporary repository acquisition, deterministic inventory and technology detection, bounded Python, TypeScript, and JavaScript structure extraction, evidence-backed project-readiness findings, and explainable category and overall scores.
 
-The worker inventories regular files, detects languages, parses allowlisted manifest facts, derives bounded technology and conservative entry-point evidence, extracts declarations and imports from supported source files, and evaluates fixed quality heuristics. Findings cover documentation, testing, project governance, automation, maintainability, and onboarding. README and CI files are read only through the bounded safe reader; their text and commands are never stored. Quality scoring, vulnerability analysis, AI processing, and frontend API integration remain unimplemented. Acquired source and Git metadata are removed before the result and completed state are committed.
+The worker inventories regular files, detects languages, parses allowlisted manifest facts, derives bounded technology and conservative entry-point evidence, extracts declarations and imports from supported source files, and evaluates fixed quality heuristics. A filesystem-free scoring pass consumes those typed findings, applies a versioned finding-code policy, and returns six category scores, an overall score, a health band, fixed explanations, and a confidence/coverage summary. README and CI files are read only through the bounded safe reader; their text and commands are never stored. Report exports, vulnerability analysis, AI processing, and frontend API integration remain unimplemented. Acquired source and Git metadata are removed before result serialization and the completed-state commit.
 
 ## Technology stack
 
@@ -31,7 +31,7 @@ The worker inventories regular files, detects languages, parses allowlisted mani
 | Local infrastructure | Docker Compose |
 | Continuous integration | GitHub Actions |
 
-Scoring, final report exports, frontend integration, and AI explanations remain planned; they are not part of the current implementation.
+Final report exports, frontend integration, and AI explanations remain planned; they are not part of the current implementation.
 
 ## Repository structure
 
@@ -175,11 +175,11 @@ After the worker reports `completed`, read the persisted deterministic result:
 curl http://localhost:8000/api/v1/analyses/ANALYSIS_ID/result
 ```
 
-New analyses produce schema version 3. It retains the version 1 inventory fields and version 2 source-structure data, then adds bounded deterministic quality findings:
+New analyses produce schema version 4. It retains the version 1 inventory fields, version 2 source-structure data, and version 3 quality findings, then adds a deterministic health score:
 
 ```json
 {
-  "result_schema_version": 3,
+  "result_schema_version": 4,
   "repository_summary": {"regular_file_count": 12},
   "languages": [{"name": "Python", "file_count": 8}],
   "important_files": [{"kind": "readme", "paths": ["README.md"]}],
@@ -221,11 +221,43 @@ New analyses produce schema version 3. It retains the version 1 inventory fields
       }
     ],
     "warnings": []
+  },
+  "health_score": {
+    "overall_score": 100,
+    "health_band": "excellent",
+    "health_band_message": "Repository readiness signals are excellent within the analyzed scope.",
+    "confidence": "high",
+    "category_scores": [
+      {
+        "category": "documentation",
+        "score": 100,
+        "weight": 20,
+        "weighted_contribution": 20,
+        "penalty_total": 0,
+        "improvement_finding_count": 0,
+        "positive_signal_count": 1,
+        "applied_rules": [],
+        "summary_code": "no_penalties"
+      }
+    ],
+    "coverage": {
+      "inventory_available": true,
+      "code_structure_available": true,
+      "quality_findings_available": true,
+      "parsed_source_file_count": 8,
+      "parse_error_file_count": 0,
+      "quality_warning_count": 0,
+      "scoring_warning_count": 0,
+      "evaluated_category_count": 6
+    },
+    "total_penalty_points": 0,
+    "total_positive_signal_count": 1,
+    "warnings": []
   }
 }
 ```
 
-The abbreviated objects above omit other typed counters and metadata. Existing schema version 1 rows remain readable and return `code_structure: null` and `quality_findings: null`. Version 2 requires `code_structure` and returns `quality_findings: null`. Version 3 requires both typed objects. The actual response also includes the analysis identifier, canonical repository identity, and lifecycle timestamps. It never includes README or CI text, source bodies, snippets, docstrings, literals, default values, processing tokens, workspace paths, dependency versions, script commands, Git output, parser exceptions, or internal exceptions. Queued and processing analyses return `analysis_not_ready`; failed analyses return `analysis_failed`; a legacy completed record without a result returns `analysis_result_missing`.
+The abbreviated objects above omit other typed counters, five category rows, and metadata. Existing schema version 1 rows remain readable and return `code_structure`, `quality_findings`, and `health_score` as null. Version 2 requires `code_structure`; version 3 additionally requires `quality_findings`; both return `health_score: null`. Version 4 requires all three typed objects. The actual response also includes the analysis identifier, canonical repository identity, and lifecycle timestamps. It never includes README or CI text, source bodies, snippets, docstrings, literals, default values, processing tokens, workspace paths, dependency versions, script commands, Git output, parser exceptions, internal policy objects, or internal exceptions. Queued and processing analyses return `analysis_not_ready`; failed analyses return `analysis_failed`; a legacy completed record without a result returns `analysis_result_missing`.
 
 Only exact `https://github.com/{owner}/{repository}` URLs are accepted, with an optional trailing slash or `.git` suffix. Query strings, fragments, credentials, ports, extra path segments, SSH syntax, IP addresses, localhost, non-HTTPS schemes, and other hosts are rejected. Accepted values are stored as `https://github.com/{owner}/{repository}`.
 
@@ -233,7 +265,7 @@ API errors use `application/problem+json`. A malformed analysis UUID returns `42
 
 The worker uses only the canonical URL loaded from PostgreSQL. It performs a depth-one, single-branch, tags-free HTTPS clone with prompts, credential helpers, submodule recursion, LFS smudging, repository hooks, unsafe protocols, and HTTP redirects disabled. While the validated repository context is open, deterministic modules inspect bounded metadata and allowlisted text, parse supported source as inert data, and derive fixed quality findings without executing repository code. The complete file inventory, document text, CI text, and parser intermediates remain in memory; only the explicit versioned result is stored.
 
-The default acquisition limits are 60 seconds, 100 MiB of checked-out regular files, 256 MiB for the complete temporary workspace, 20,000 filesystem entries, 5 MiB per file, a 512-character relative path, and a maximum path depth of 40. Inventory has its own 20-second timeout and bounded entry, directory, path, manifest, text-read, warning, evidence, and entry-point limits. Source analysis has a 30-second total deadline, parses at most 5,000 supported files and 512 KiB per file, and bounds repository-wide and per-file symbols, imports, imported names, and warnings. Quality analysis has a 15-second monotonic total deadline, reads at most 256 KiB per candidate document, and bounds findings to 500, related paths to 20 per finding, and evidence items to 20 per finding. The serialized result remains limited to 2 MiB. The Docker worker uses concurrency 2, a 640 MiB repository tmpfs, a 64 MiB runtime tmpfs, 1536 MiB of memory, 2 CPUs, 64 PIDs, 64 MiB of shared memory, and a 90-second stop grace period. Configure the corresponding `REPOLENS_API_*` and `REPOLENS_WORKER_*` variables documented in `.env.example` to change these bounds. Docker Compose cannot restrict egress by DNS name; domain-based GitHub egress enforcement belongs to deployment infrastructure.
+The default acquisition limits are 60 seconds, 100 MiB of checked-out regular files, 256 MiB for the complete temporary workspace, 20,000 filesystem entries, 5 MiB per file, a 512-character relative path, and a maximum path depth of 40. Inventory has its own 20-second timeout and bounded entry, directory, path, manifest, text-read, warning, evidence, and entry-point limits. Source analysis has a 30-second total deadline, parses at most 5,000 supported files and 512 KiB per file, and bounds repository-wide and per-file symbols, imports, imported names, and warnings. Quality analysis has a 15-second monotonic total deadline, reads at most 256 KiB per candidate document, and bounds findings to 500, related paths to 20 per finding, and evidence items to 20 per finding. Scoring has a 5-second monotonic deadline, at most 200 applied rules, and at most 100 safe warnings. The serialized result remains limited to 2 MiB. The Docker worker uses concurrency 2, a 640 MiB repository tmpfs, a 64 MiB runtime tmpfs, 1536 MiB of memory, 2 CPUs, 64 PIDs, 64 MiB of shared memory, and a 90-second stop grace period. Configure the corresponding `REPOLENS_API_*` and `REPOLENS_WORKER_*` variables documented in `.env.example` to change these bounds. Docker Compose cannot restrict egress by DNS name; domain-based GitHub egress enforcement belongs to deployment infrastructure.
 
 Celery acknowledges tasks after successful finalization and re-delivers worker-lost tasks. The Redis visibility timeout defaults to 300 seconds, while PostgreSQL remains the source of truth for analysis state. Claim, external repository work, and finalization use separate short database-session boundaries. Cleanup finishes before the single transaction that persists the result and marks the analysis completed. A normal SIGTERM initiates Celery warm shutdown and gives active work time to clean its workspace.
 
@@ -267,7 +299,7 @@ docker compose config
 4. **Stage 3A — Inventory and detection (complete):** bounded file inventory, manifest parsing, language and technology detection, entry-point evidence, result persistence, and worker integration.
 5. **Stage 4 — Source parsing (complete):** bounded Python AST and TypeScript/JavaScript Tree-sitter symbol, import, export, and warning extraction.
 6. **Stage 5 — Quality findings (complete):** deterministic evidence-backed findings, positive signals, safe recommendations, and schema version 3.
-7. **Stage 6 — Scoring and reporting API:** versioned scores plus JSON and Markdown report contracts.
+7. **Stage 6 — Repository health scoring (complete):** deterministic category and overall scores, health bands, applied-rule explanations, confidence/coverage, and schema version 4.
 8. **Stage 7 — Dashboard:** analysis submission, progress, results, findings, and exports.
 9. **Stage 8 — Release readiness:** end-to-end tests, quality gates, deployment guidance, and open-source hardening.
 
@@ -275,7 +307,7 @@ See the [development roadmap](docs/development-roadmap.md) for milestone boundar
 
 ## Security principle
 
-**RepoLens must never execute code or scripts from an analyzed repository.** Untrusted repositories are treated as data only: no import, dependency installation, build command, test command, hook, or application entry point may be run. The worker enforces explicit acquisition, inventory, source-parser, document-read, quality-finding, evidence, related-path, and total quality-analysis limits; rejects all symbolic links; stores source only temporarily; removes it before result finalization; and runs with a read-only root filesystem and bounded writable tmpfs mounts.
+**RepoLens must never execute code or scripts from an analyzed repository.** Untrusted repositories are treated as data only: no import, dependency installation, build command, test command, hook, or application entry point may be run. The worker enforces explicit acquisition, inventory, source-parser, document-read, quality-finding, scoring, evidence, related-path, and total analysis limits; rejects all symbolic links; stores source only temporarily; removes it before result finalization; and runs with a read-only root filesystem and bounded writable tmpfs mounts.
 
 ## Contributing
 

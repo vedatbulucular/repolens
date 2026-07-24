@@ -2,11 +2,11 @@
 
 ## Document status
 
-- **Current milestone:** Stage 5 — deterministic repository-quality findings
+- **Current milestone:** Stage 6 — deterministic repository health scoring
 - **Last updated:** 2026-07-24
 - **Architecture style:** monorepo with a modular-monolith backend and a separate web application
 
-This document distinguishes the code that exists through Stage 5 from the target MVP architecture. A component described as planned must not be treated as implemented.
+This document distinguishes the code that exists through Stage 6 from the target MVP architecture. A component described as planned must not be treated as implemented.
 
 ## Architectural goals
 
@@ -19,9 +19,9 @@ RepoLens should remain understandable to a junior developer while creating stron
 - temporary source retention with guaranteed cleanup;
 - incremental delivery without premature microservices or shared packages.
 
-## Current Stage 5 architecture
+## Current Stage 6 architecture
 
-The current architecture keeps the web application independent and connects deterministic inventory, source parsing, and quality findings to the hardened acquisition worker with cleanup-before-finalization:
+The current architecture keeps the web application independent and connects deterministic inventory, source parsing, quality findings, and filesystem-free health scoring to the hardened acquisition worker with cleanup-before-finalization:
 
 ```mermaid
 flowchart LR
@@ -40,11 +40,12 @@ flowchart LR
     K --> E["Deterministic inventory modules"]
     E --> Q["Bounded source-structure modules"]
     Q --> F["Deterministic quality findings"]
-    F --> S["Explicit deterministic serializer"]
+    F --> H["Deterministic health scoring"]
+    H --> S["Explicit deterministic serializer"]
     S -->|"Atomic result plus completed commit"| P
 ```
 
-The Next.js page still has a repository URL field and disabled action button; it does not call the API. FastAPI exposes `GET /health`, the analysis lifecycle endpoints, and `GET /api/v1/analyses/{analysis_id}/result`. New completed analyses return typed schema version 3 inventory, `code_structure`, and `quality_findings` data. Existing schema version 1 rows remain readable with both newer fields set to null; version 2 rows retain typed structure and return `quality_findings: null`. Queued and processing analyses return `analysis_not_ready`; failed analyses return `analysis_failed`; completed analyses without a result return the integrity error `analysis_result_missing`.
+The Next.js page still has a repository URL field and disabled action button; it does not call the API. FastAPI exposes `GET /health`, the analysis lifecycle endpoints, and `GET /api/v1/analyses/{analysis_id}/result`. New completed analyses return typed schema version 4 inventory, `code_structure`, `quality_findings`, and `health_score` data. Existing schema versions 1 through 3 remain readable and return null for fields introduced by later versions. Queued and processing analyses return `analysis_not_ready`; failed analyses return `analysis_failed`; completed analyses without a result return the integrity error `analysis_result_missing`.
 
 The API accepts only canonicalizable public HTTPS GitHub repository URLs, stores repository identities and analysis lifecycle records, and publishes work to Redis. The worker shallow-clones only the stored canonical URL, yields the validated repository root through a bounded async context, runs inventory, supported-language structure analysis, and quality rules while that context exists, and removes the temporary source before opening the result finalization transaction. A successful finalization persists `AnalysisResult` and changes the owned analysis to `completed` in one commit. Legacy completed rows without a result still report `analysis_result_missing`.
 
@@ -68,7 +69,7 @@ stateDiagram-v2
     [*] --> queued
     queued --> processing: worker accepts job
     queued --> failed: dispatch or setup failure
-    processing --> completed: inventory, structure, quality, cleanup, and result commit succeed
+    processing --> completed: inventory, structure, quality, scoring, cleanup, and result commit succeed
     processing --> failed: deterministic work or cleanup fails safely
     completed --> [*]
     failed --> [*]
@@ -78,7 +79,7 @@ Terminal jobs are idempotent when redelivered. The transition policy blocks all 
 
 ### Deterministic result persistence
 
-`InventoryResult`, `CodeStructureResult`, and `QualityFindingsResult` remain in-memory immutable contracts. Explicit serialization selects only repository summary, language statistics, important-file signals, technology evidence, entry-point evidence, bounded declarations and imports, fixed finding metadata, numeric evidence, safe relative paths, counters, and fixed warnings. Enums become string values and tuples become JSON arrays. The serializer rejects inconsistent finding text or summary counters, unsupported Python objects, non-finite floats, and absolute or traversing paths, then measures canonical UTF-8 JSON using sorted keys, fixed separators, and disabled NaN support.
+`InventoryResult`, `CodeStructureResult`, `QualityFindingsResult`, and `RepositoryHealthScore` remain in-memory immutable contracts. Explicit serialization selects only repository summary, language statistics, important-file signals, technology evidence, entry-point evidence, bounded declarations and imports, fixed finding metadata, numeric evidence, safe relative paths, counters, category scores, fixed applied-rule codes, confidence/coverage, and fixed warnings. Enums become string values and tuples become JSON arrays. The serializer rejects inconsistent finding text, score calculations, bands, policy-derived fields, or summary counters; unsupported Python objects; non-finite floats; and absolute or traversing paths, then measures canonical UTF-8 JSON using sorted keys, fixed separators, and disabled NaN support.
 
 The `analysis_results` table stores at most one result per analysis:
 
@@ -130,7 +131,7 @@ The backend may introduce internal modules as these responsibilities become real
 
 ## Data flow
 
-Stages 1 through 5 implement steps 1-13 as one backend flow:
+Stages 1 through 6 implement the backend flow:
 
 1. The user submits a public GitHub repository URL.
 2. The API validates and canonicalizes the URL, then records an analysis request.
@@ -142,16 +143,16 @@ Stages 1 through 5 implement steps 1-13 as one backend flow:
 8. The source-structure service consumes only supported safe inventory entries, uses Python AST or fixed TypeScript/JavaScript Tree-sitter grammars, and emits bounded declarations, imports, counters, and fixed warnings.
 9. The quality service consumes only bounded inventory, manifest, entry-point, and structure facts. It reads selected README and CI files through the symlink-resistant content reader, accepts UTF-8 or UTF-8 BOM only, extracts counters and boolean signals, and discards the text.
 10. Fixed rules emit positive and improvement findings across documentation, testing, governance, automation, maintainability, and onboarding. A monotonic deadline and finding, evidence, path, and document-read limits bound the pass.
-11. The complete inventory, structure, and quality result remain in memory while the acquisition context removes Git metadata and the temporary workspace.
-12. Only after cleanup succeeds, the explicit serializer produces a deterministic, size-limited schema version 3 payload without document text, CI commands, source bodies, snippets, parser diagnostics, or dependency values.
-13. A short transaction verifies processing-token ownership, stores the single JSONB result, and marks the analysis completed atomically.
-14. The typed result endpoint reads versions 1, 2, and 3. A deterministic fatal error records a safe failed state; a database finalization failure is raised for Celery redelivery.
-15. Future scoring may consume these typed findings but is not implemented by Stage 5.
-14. The future web dashboard will poll the API and render completed results.
+11. The scoring service consumes only the three typed results, starts each category at 100, applies bounded finding-code penalties, and derives category scores, an integer half-up weighted overall score, a health band, and confidence/coverage.
+12. The complete inventory, structure, quality, and score results remain in memory while the acquisition context removes Git metadata and the temporary workspace.
+13. Only after cleanup succeeds, the explicit serializer produces a deterministic, size-limited schema version 4 payload without document text, CI commands, source bodies, snippets, parser diagnostics, dependency values, or raw scoring policy.
+14. A short transaction verifies processing-token ownership, stores the single JSONB result, and marks the analysis completed atomically.
+15. The typed result endpoint reads versions 1 through 4. A deterministic fatal error records a safe failed state; a database finalization failure is raised for Celery redelivery.
+16. The future web dashboard will poll the API and render completed results.
 
 ## Data ownership and persistence
 
-The current schema stores canonical repository identity, analysis lifecycle metadata, a safe analysis error code, an internal processing-delivery token, and at most one versioned deterministic result in `repositories`, `analyses`, and `analysis_results`. The full file inventory, syntax trees, README text, and CI text remain in memory; only bounded derived metadata, fixed finding text, numeric evidence, and safe relative paths can enter the explicit JSONB payload. Source files, document paragraphs, CI commands, snippets, docstrings, literals, parser exceptions, workspace paths, processing tokens, dependency values, script commands, Git output, and repository snapshots are not stored in analysis results.
+The current schema stores canonical repository identity, analysis lifecycle metadata, a safe analysis error code, an internal processing-delivery token, and at most one versioned deterministic result in `repositories`, `analyses`, and `analysis_results`. The full file inventory, syntax trees, README text, and CI text remain in memory; only bounded derived metadata, fixed finding text, numeric evidence, safe relative paths, and explicit score fields can enter the JSONB payload. Source files, document paragraphs, CI commands, snippets, docstrings, literals, parser exceptions, workspace paths, processing tokens, dependency values, script commands, Git output, raw scoring policy, and repository snapshots are not stored in analysis results.
 
 Alembic migrations version the PostgreSQL schema. PostgreSQL is the system of record; Redis is used only for queue transport and transient coordination.
 

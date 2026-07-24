@@ -18,7 +18,7 @@ from repolens_api.analysis_results import (
     AnalysisResultPersistenceError,
     AnalysisResultSerializationError,
     PersistableAnalysisResult,
-    QualityAnalysisOutput,
+    ScoredAnalysisOutput,
 )
 from repolens_api.celery_app import celery_app
 from repolens_api.code_structure.errors import SourceStructureError
@@ -30,6 +30,8 @@ from repolens_api.inventory.service import InventoryService
 from repolens_api.quality_findings.errors import QualityAnalysisError
 from repolens_api.quality_findings.service import QualityFindingsService
 from repolens_api.repository_urls import InvalidRepositoryUrl, parse_repository_url
+from repolens_api.scoring.errors import ScoringError
+from repolens_api.scoring.service import RepositoryScoringService
 from repolens_api.services import (
     claim_analysis_for_processing,
     fail_claimed_analysis,
@@ -75,6 +77,7 @@ async def _analyze_repository(
         settings.quality_limits(),
         content_reader=content_reader,
     )
+    scoring = RepositoryScoringService(settings.scoring_limits())
     async with acquisition.acquire_workspace(analysis_id, canonical_url) as repository_root:
         inventory_analysis = inventory.analyze_with_files(repository_root)
         structure_result = code_structure.analyze(
@@ -89,11 +92,17 @@ async def _analyze_repository(
             manifests=inventory_analysis.manifest_facts,
             structure=structure_result,
         )
-        return QualityAnalysisOutput(
+        health_score = scoring.score(
+            inventory=inventory_analysis.result,
+            structure=structure_result,
+            quality=quality_result,
+        )
+        return ScoredAnalysisOutput(
             schema_version=ANALYSIS_RESULT_SCHEMA_VERSION,
             inventory=inventory_analysis.result,
             code_structure=structure_result,
             quality_findings=quality_result,
+            health_score=health_score,
         )
 
 
@@ -127,6 +136,7 @@ async def process_analysis(
         InventoryError,
         SourceStructureError,
         QualityAnalysisError,
+        ScoringError,
     ) as exc:
         await _record_failure(
             sessions,
