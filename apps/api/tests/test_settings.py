@@ -72,6 +72,25 @@ def test_broker_visibility_timeout_loads_from_environment(
     assert Settings().broker_visibility_timeout_seconds == 45
 
 
+def test_frontend_origin_loads_from_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("REPOLENS_API_FRONTEND_ORIGIN", "https://dashboard.example")
+
+    assert Settings().frontend_origin == "https://dashboard.example"
+
+
+def test_frontend_api_and_cors_origins_are_documented_for_compose() -> None:
+    repository_root = Path(__file__).resolve().parents[3]
+    compose = (repository_root / "compose.yaml").read_text(encoding="utf-8")
+    environment_example = (repository_root / ".env.example").read_text(encoding="utf-8")
+
+    assert "NEXT_PUBLIC_API_BASE_URL=http://localhost:8000" in environment_example
+    assert "REPOLENS_API_FRONTEND_ORIGIN=http://localhost:3000" in environment_example
+    assert "NEXT_PUBLIC_API_BASE_URL:" in compose
+    assert "REPOLENS_API_FRONTEND_ORIGIN:" in compose
+
+
 def test_compose_worker_concurrency_uses_one_documented_setting() -> None:
     repository_root = Path(__file__).resolve().parents[3]
     compose = (repository_root / "compose.yaml").read_text(encoding="utf-8")
@@ -200,6 +219,7 @@ def test_inventory_settings_are_documented_and_passed_only_to_worker() -> None:
             {"broker_visibility_timeout_seconds": 0},
             "broker visibility timeout must be positive",
         ),
+        ({"frontend_origin": "javascript:alert(1)"}, "frontend origin must be an HTTP origin"),
         ({"acquisition_timeout_seconds": 0}, "must be positive"),
         (
             {"max_file_bytes": 11, "max_repository_bytes": 10},

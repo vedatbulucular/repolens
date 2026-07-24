@@ -10,10 +10,13 @@ services:
     environment:
       NODE_ENV: development
       NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
     ports:
       - "${WEB_PORT:-3000}:3000"
     volumes:
       - ./apps/web/app:/workspace/apps/web/app
+      - ./apps/web/components:/workspace/apps/web/components
+      - ./apps/web/lib:/workspace/apps/web/lib
       - web_next_cache:/workspace/apps/web/.next
     networks:
       - frontend
@@ -48,6 +51,7 @@ services:
       - src
     environment:
       REPOLENS_API_DEBUG: ${REPOLENS_API_DEBUG:-false}
+      REPOLENS_API_FRONTEND_ORIGIN: ${REPOLENS_API_FRONTEND_ORIGIN:-http://localhost:3000}
       REPOLENS_API_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-repolens}:${POSTGRES_PASSWORD:-repolens-local}@postgres:5432/${POSTGRES_DB:-repolens}
       REPOLENS_API_REDIS_URL: redis://redis:6379/0
       REPOLENS_API_BROKER_VISIBILITY_TIMEOUT_SECONDS: ${REPOLENS_API_BROKER_VISIBILITY_TIMEOUT_SECONDS:-300}

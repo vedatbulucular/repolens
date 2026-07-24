@@ -1,6 +1,7 @@
 """FastAPI application entry point."""
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from repolens_api import APP_NAME, SERVICE_NAME, __version__
 from repolens_api.api import router as api_router
@@ -14,6 +15,13 @@ app = FastAPI(
     title=APP_NAME,
     version=__version__,
     debug=settings.debug,
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[settings.frontend_origin.rstrip("/")],
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 install_error_handlers(app)
 app.include_router(api_router)

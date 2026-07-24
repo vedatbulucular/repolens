@@ -7,6 +7,8 @@
 node_modules/
 .pnpm-store/
 .next/
+playwright-report/
+test-results/
 out/
 coverage/
 *.tsbuildinfo

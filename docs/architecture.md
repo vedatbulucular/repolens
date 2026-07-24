@@ -2,11 +2,11 @@
 
 ## Document status
 
-- **Current milestone:** Stage 6 — deterministic repository health scoring
+- **Current milestone:** Stage 7 — frontend analysis dashboard
 - **Last updated:** 2026-07-24
 - **Architecture style:** monorepo with a modular-monolith backend and a separate web application
 
-This document distinguishes the code that exists through Stage 6 from the target MVP architecture. A component described as planned must not be treated as implemented.
+This document distinguishes the code that exists through Stage 7 from the target MVP architecture. A component described as planned must not be treated as implemented.
 
 ## Architectural goals
 
@@ -19,7 +19,7 @@ RepoLens should remain understandable to a junior developer while creating stron
 - temporary source retention with guaranteed cleanup;
 - incremental delivery without premature microservices or shared packages.
 
-## Current Stage 6 architecture
+## Current Stage 7 architecture
 
 The current architecture keeps the web application independent and connects deterministic inventory, source parsing, quality findings, and filesystem-free health scoring to the hardened acquisition worker with cleanup-before-finalization:
 
@@ -45,7 +45,7 @@ flowchart LR
     S -->|"Atomic result plus completed commit"| P
 ```
 
-The Next.js page still has a repository URL field and disabled action button; it does not call the API. FastAPI exposes `GET /health`, the analysis lifecycle endpoints, and `GET /api/v1/analyses/{analysis_id}/result`. New completed analyses return typed schema version 4 inventory, `code_structure`, `quality_findings`, and `health_score` data. Existing schema versions 1 through 3 remain readable and return null for fields introduced by later versions. Queued and processing analyses return `analysis_not_ready`; failed analyses return `analysis_failed`; completed analyses without a result return the integrity error `analysis_result_missing`.
+The Next.js App Router dashboard validates and submits public GitHub URLs, navigates to an analysis route, polls queued/processing state with abort and timeout controls, and fetches the typed result after completion. It renders bounded repository, language, technology, finding, score, structure, and warning sections without HTML interpretation. FastAPI exposes `GET /health`, the analysis lifecycle endpoints, and the typed result endpoint. New completed analyses use schema version 4; versions 1 through 3 render available sections with a fixed legacy notice.
 
 The API accepts only canonicalizable public HTTPS GitHub repository URLs, stores repository identities and analysis lifecycle records, and publishes work to Redis. The worker shallow-clones only the stored canonical URL, yields the validated repository root through a bounded async context, runs inventory, supported-language structure analysis, and quality rules while that context exists, and removes the temporary source before opening the result finalization transaction. A successful finalization persists `AnalysisResult` and changes the owned analysis to `completed` in one commit. Legacy completed rows without a result still report `analysis_result_missing`.
 
@@ -148,7 +148,7 @@ Stages 1 through 6 implement the backend flow:
 13. Only after cleanup succeeds, the explicit serializer produces a deterministic, size-limited schema version 4 payload without document text, CI commands, source bodies, snippets, parser diagnostics, dependency values, or raw scoring policy.
 14. A short transaction verifies processing-token ownership, stores the single JSONB result, and marks the analysis completed atomically.
 15. The typed result endpoint reads versions 1 through 4. A deterministic fatal error records a safe failed state; a database finalization failure is raised for Celery redelivery.
-16. The future web dashboard will poll the API and render completed results.
+16. The web dashboard polls status every two seconds while visible, slows polling in hidden tabs, stops on terminal states or a five-minute UI timeout, and renders the typed result with bounded DOM lists.
 
 ## Data ownership and persistence
 
@@ -173,6 +173,7 @@ The following rules apply now and to every future milestone:
 
 - `apps/web` runs as a Next.js development server on port 3000.
 - `apps/api` runs as a FastAPI/Uvicorn development server on port 8000.
+- Browser requests use one validated public API base URL. FastAPI CORS permits one configured frontend origin with only GET, POST, and the Content-Type header.
 - Docker Compose runs PostgreSQL and Redis with health checks and starts the API and worker only after both dependencies are healthy.
 - The worker runs as UID/GID 65534 with a read-only root filesystem, no Linux capabilities, no-new-privileges, explicit memory/CPU/PID limits, and bounded noexec tmpfs mounts for runtime and repository data.
 - The API and worker reach PostgreSQL and Redis over separate internal networks. Only the worker joins its egress network; Docker Compose does not enforce a domain-based GitHub allowlist.
