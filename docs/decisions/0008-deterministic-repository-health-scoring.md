@@ -53,4 +53,4 @@ The policy is assigned scoring policy version 1 in code. A future change that al
 - Caps and category clamping prevent repeated file findings from creating unbounded penalties.
 - A numerical score remains a heuristic onboarding/readiness indicator, not an absolute measure of software quality, security, correctness, or maintainability.
 - Adding or reclassifying a quality finding requires an explicit scoring-policy decision and regression tests.
-- JSON/Markdown exports, frontend presentation, comparisons, historical trends, vulnerability scanning, and AI explanations remain outside Stage 6.
+- JSON/Markdown exports, comparisons, historical trends, vulnerability scanning, and AI explanations remain outside Stage 6. ADR 0009 defines the later frontend presentation without changing this scoring policy.

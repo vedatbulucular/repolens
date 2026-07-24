@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 from tempfile import gettempdir
+from urllib.parse import urlsplit
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,6 +25,7 @@ class Settings(BaseSettings):
     )
 
     debug: bool = False
+    frontend_origin: str = "http://localhost:3000"
     database_url: str = "postgresql+asyncpg://repolens:repolens-local@localhost:5432/repolens"
     redis_url: str = "redis://localhost:6379/0"
     broker_visibility_timeout_seconds: int = 300
@@ -70,6 +72,17 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_acquisition_settings(self) -> "Settings":
         """Reject unsafe or internally inconsistent acquisition limits."""
+        frontend_origin = urlsplit(self.frontend_origin)
+        if (
+            frontend_origin.scheme not in {"http", "https"}
+            or not frontend_origin.hostname
+            or frontend_origin.username
+            or frontend_origin.password
+            or frontend_origin.path not in {"", "/"}
+            or frontend_origin.query
+            or frontend_origin.fragment
+        ):
+            raise ValueError("frontend origin must be an HTTP origin")
         if self.broker_visibility_timeout_seconds <= 0:
             raise ValueError("broker visibility timeout must be positive")
         positive_limits = (

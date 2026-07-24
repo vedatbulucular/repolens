@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
 :root {
-  color-scheme: light;
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  color-scheme: dark;
+  --background: #020617;
+  --foreground: #f8fafc;
 }
 
 html {
@@ -22,6 +22,102 @@ body {
 }
 
 ::selection {
-  background: #c7d2fe;
-  color: #1e1b4b;
+  background: #6366f1;
+  color: #ffffff;
+}
+
+:focus-visible {
+  outline: 3px solid #818cf8;
+  outline-offset: 3px;
+}
+
+.panel {
+  border: 1px solid rgb(255 255 255 / 0.1);
+  border-radius: 1rem;
+  background: rgb(255 255 255 / 0.05);
+  padding: 1.25rem;
+}
+
+.section-title {
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: white;
+}
+
+.metric {
+  border: 1px solid rgb(255 255 255 / 0.08);
+  border-radius: 0.875rem;
+  background: rgb(255 255 255 / 0.04);
+  padding: 1rem;
+}
+
+.metric dt {
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+.metric dd {
+  margin-top: 0.35rem;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: #f8fafc;
+}
+
+.path-chip,
+.badge {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  border-radius: 0.5rem;
+  background: #0f172a;
+  padding: 0.3rem 0.55rem;
+  color: #cbd5e1;
+}
+
+.filter-button,
+.button-secondary,
+.button-primary {
+  border-radius: 0.75rem;
+  padding: 0.65rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.filter-button,
+.button-secondary {
+  border: 1px solid rgb(255 255 255 / 0.12);
+  background: rgb(255 255 255 / 0.05);
+  color: #cbd5e1;
+}
+
+.filter-button[aria-pressed="true"],
+.filter-button:hover,
+.button-secondary:hover {
+  border-color: #818cf8;
+  background: rgb(99 102 241 / 0.15);
+  color: white;
+}
+
+.button-primary {
+  background: #6366f1;
+  color: white;
+}
+
+.button-primary:hover {
+  background: #818cf8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

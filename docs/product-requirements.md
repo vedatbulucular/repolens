@@ -8,9 +8,9 @@ RepoLens is not a wrapper that sends an entire codebase to an AI model. Determin
 
 ## Current delivery scope
 
-The current Stage 6 delivery accepts and canonicalizes supported public GitHub repository URLs, persists repository identity and job state, and lets the worker shallow-clone only the stored canonical URL under strict process, filesystem, and container controls. While the temporary workspace exists, deterministic inventory produces bounded repository summary, language, important-file, technology, entry-point, and warning data. Bounded parsers then derive Python, TypeScript, and JavaScript declarations, imports, reliable export signals, file counters, and safe parse warnings. Fixed rules use those facts plus bounded README and CI signals to produce documentation, testing, governance, automation, maintainability, and onboarding findings. A separate filesystem-free pass applies versioned finding-code penalties and returns explainable category scores, an overall score, a health band, and confidence/coverage.
+The current Stage 7 delivery adds an anonymous responsive dashboard to the complete deterministic backend flow. A user can submit a supported public GitHub URL, observe queued and processing states, inspect a completed schema version 4 result, recover from safe failure states, and start another analysis.
 
-The worker contacts GitHub only through a hardened HTTPS Git clone. It is non-root, has a read-only root filesystem, no Linux capabilities, no-new-privileges, bounded writable tmpfs mounts, explicit resource limits, and separated data and egress networks. It never imports or executes repository content and never persists source, README, or CI text. Cleanup completes before the schema version 4 result and completed lifecycle transition are committed atomically. Schema versions 1 through 3 remain readable. Report exports, frontend integration, and AI remain unimplemented.
+The browser displays only typed API fields as React text, limits large structure collections in the DOM, maps known codes centrally, and treats malformed responses as safe generic failures. It stores no results in local storage. The hardened worker and cleanup-before-completion guarantees remain unchanged. Report exports, authentication, analysis history, and AI remain unimplemented.
 
 ## Target users
 

@@ -14,9 +14,9 @@ RepoLens is intended to help students, junior developers, open-source maintainer
 
 ## Development status
 
-RepoLens has completed **Stage 6: deterministic repository health scoring**. The repository contains the Stage 0 foundation, the Stage 1 analysis lifecycle, hardened temporary repository acquisition, deterministic inventory and technology detection, bounded Python, TypeScript, and JavaScript structure extraction, evidence-backed project-readiness findings, and explainable category and overall scores.
+RepoLens has completed **Stage 7: frontend analysis dashboard**. The repository now provides the full anonymous public-repository flow from URL submission through queued/processing status to an accessible completed-result dashboard.
 
-The worker inventories regular files, detects languages, parses allowlisted manifest facts, derives bounded technology and conservative entry-point evidence, extracts declarations and imports from supported source files, and evaluates fixed quality heuristics. A filesystem-free scoring pass consumes those typed findings, applies a versioned finding-code policy, and returns six category scores, an overall score, a health band, fixed explanations, and a confidence/coverage summary. README and CI files are read only through the bounded safe reader; their text and commands are never stored. Report exports, vulnerability analysis, AI processing, and frontend API integration remain unimplemented. Acquired source and Git metadata are removed before result serialization and the completed-state commit.
+The dashboard submits public GitHub URLs to the typed API, polls one analysis at a time, stops on terminal states, and renders schema version 4 repository facts, findings, warnings, code structure, category scores, health band, and confidence. Versions 1 through 3 degrade safely with a legacy-result notice. The worker and deterministic analysis guarantees remain unchanged. Report exports, authentication, analysis history, vulnerability analysis, and AI processing remain unimplemented.
 
 ## Technology stack
 
@@ -31,7 +31,7 @@ The worker inventories regular files, detects languages, parses allowlisted mani
 | Local infrastructure | Docker Compose |
 | Continuous integration | GitHub Actions |
 
-Final report exports, frontend integration, and AI explanations remain planned; they are not part of the current implementation.
+Final report exports, authentication, analysis history, and AI explanations remain planned.
 
 ## Repository structure
 
@@ -108,6 +108,8 @@ docker compose up
 ```
 
 The web application is available at `http://localhost:3000`. The API health endpoint is available at `http://localhost:8000/health`, and interactive API documentation is available at `http://localhost:8000/docs`. The worker has no public port.
+
+The browser uses `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:8000`) as its single API base URL. The API permits only `REPOLENS_API_FRONTEND_ORIGIN` (default `http://localhost:3000`) for browser CORS requests. Change both values together when using custom local ports or origins.
 
 The worker runs as UID/GID 65534 with all Linux capabilities dropped, no-new-privileges enabled, and a read-only root filesystem. Only its bounded runtime and repository tmpfs mounts are writable. PostgreSQL and Redis publish their development ports on `127.0.0.1` only, so the documented native workflow remains available without exposing those services on LAN interfaces.
 
@@ -285,6 +287,13 @@ pnpm test
 pnpm build:web
 ```
 
+Run the mocked browser E2E scenarios after installing Playwright Chromium:
+
+```bash
+pnpm --dir apps/web exec playwright install chromium
+pnpm --dir apps/web test:e2e
+```
+
 Validate the Compose definition with:
 
 ```bash
@@ -300,7 +309,7 @@ docker compose config
 5. **Stage 4 — Source parsing (complete):** bounded Python AST and TypeScript/JavaScript Tree-sitter symbol, import, export, and warning extraction.
 6. **Stage 5 — Quality findings (complete):** deterministic evidence-backed findings, positive signals, safe recommendations, and schema version 3.
 7. **Stage 6 — Repository health scoring (complete):** deterministic category and overall scores, health bands, applied-rule explanations, confidence/coverage, and schema version 4.
-8. **Stage 7 — Dashboard:** analysis submission, progress, results, findings, and exports.
+8. **Stage 7 — Dashboard (complete):** URL submission, lifecycle polling, safe errors, responsive schema v1–4 result presentation, accessibility, and frontend E2E coverage.
 9. **Stage 8 — Release readiness:** end-to-end tests, quality gates, deployment guidance, and open-source hardening.
 
 See the [development roadmap](docs/development-roadmap.md) for milestone boundaries and acceptance criteria.
