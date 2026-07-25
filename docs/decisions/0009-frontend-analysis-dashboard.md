@@ -30,3 +30,7 @@ Vitest and Testing Library cover URL validation, API parsing, polling, errors, d
 - Browser runtime validation duplicates selected API shape checks to fail closed on malformed data.
 - Deployment must configure the public API URL and matching allowed frontend origin.
 - Authentication, analysis history, shared result links, exports, deployment-specific routing, and user accounts require later decisions.
+
+Stage 8 keeps this frontend contract unchanged while packaging it as a standalone non-root
+production image and adding browser CI. Production origin, migration, readiness, and container
+decisions are recorded in [ADR 0010](0010-production-readiness.md).

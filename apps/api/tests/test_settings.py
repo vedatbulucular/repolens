@@ -80,6 +80,43 @@ def test_frontend_origin_loads_from_environment(
     assert Settings().frontend_origin == "https://dashboard.example"
 
 
+def test_production_settings_require_safe_external_endpoints() -> None:
+    with pytest.raises(ValidationError, match="debug must be disabled"):
+        Settings(
+            environment="production",
+            debug=True,
+            frontend_origin="https://app.example.com",
+            database_url="postgresql+asyncpg://user:pass@db.example.com/repolens",
+            redis_url="rediss://redis.example.com/0",
+        )
+    with pytest.raises(ValidationError, match="HTTPS"):
+        Settings(
+            environment="production",
+            frontend_origin="http://app.example.com",
+            database_url="postgresql+asyncpg://user:pass@db.example.com/repolens",
+            redis_url="rediss://redis.example.com/0",
+        )
+    with pytest.raises(ValidationError, match="loopback"):
+        Settings(
+            environment="production",
+            frontend_origin="https://app.example.com",
+            database_url="postgresql+asyncpg://user:pass@localhost/repolens",
+            redis_url="redis://redis.example.com/0",
+        )
+
+
+def test_production_settings_accept_valid_service_endpoints() -> None:
+    settings = Settings(
+        environment="production",
+        frontend_origin="https://app.example.com",
+        database_url="postgresql+asyncpg://user:pass@db.internal/repolens",
+        redis_url="rediss://redis.internal/0",
+    )
+
+    assert settings.environment == "production"
+    assert settings.debug is False
+
+
 def test_frontend_api_and_cors_origins_are_documented_for_compose() -> None:
     repository_root = Path(__file__).resolve().parents[3]
     compose = (repository_root / "compose.yaml").read_text(encoding="utf-8")

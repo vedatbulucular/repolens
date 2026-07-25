@@ -8,9 +8,16 @@ RepoLens is not a wrapper that sends an entire codebase to an AI model. Determin
 
 ## Current delivery scope
 
-The current Stage 7 delivery adds an anonymous responsive dashboard to the complete deterministic backend flow. A user can submit a supported public GitHub URL, observe queued and processing states, inspect a completed schema version 4 result, recover from safe failure states, and start another analysis.
+The Stage 8 / 0.1.0 MVP adds production packaging and release guidance to the anonymous,
+deterministic public-repository flow. A user can submit a supported public GitHub URL, observe
+queued and processing states, inspect a completed schema version 4 result, recover from safe
+failure states, and start another analysis.
 
-The browser displays only typed API fields as React text, limits large structure collections in the DOM, maps known codes centrally, and treats malformed responses as safe generic failures. It stores no results in local storage. The hardened worker and cleanup-before-completion guarantees remain unchanged. Report exports, authentication, analysis history, and AI remain unimplemented.
+The browser displays only typed API fields as React text and treats malformed responses as safe
+generic failures. Production targets are standalone, non-root, and read-only; migrations have one
+release owner and readiness checks expose fixed states. Hosted deployment, report exports,
+authentication, private repositories, analysis history, vulnerability scanning, and generated
+explanations remain unimplemented.
 
 ## Target users
 

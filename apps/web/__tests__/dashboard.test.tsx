@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ResultDashboard } from "../components/result-dashboard";
+import { AnalysisProgress } from "../components/analysis-progress";
 import type { AnalysisResult } from "../lib/api/contracts";
 
 const categories = [
@@ -111,5 +112,28 @@ describe("result dashboard", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent("older analysis version");
     expect(screen.queryByLabelText(/Repository health score/)).not.toBeInTheDocument();
+  });
+
+  it("keeps long paths bounded while preserving their accessible title", () => {
+    const longPath = `src/${"nested/".repeat(40)}module.ts`;
+    render(
+      <ResultDashboard
+        result={{
+          ...result,
+          code_structure: {
+            ...result.code_structure!,
+            files: [{ ...result.code_structure!.files[0], relative_path: longPath }],
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByTitle(longPath)).toHaveClass("truncate");
+  });
+
+  it("explains that a long-running analysis can continue safely", () => {
+    render(<AnalysisProgress analysis={null} elapsedSeconds={60} />);
+
+    expect(screen.getByRole("status")).toHaveTextContent("can take several minutes");
   });
 });

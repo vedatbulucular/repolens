@@ -19,7 +19,7 @@ RepoLens should remain understandable to a junior developer while creating stron
 - temporary source retention with guaranteed cleanup;
 - incremental delivery without premature microservices or shared packages.
 
-## Current Stage 7 architecture
+## Current Stage 8 / 0.1.0 architecture
 
 The current architecture keeps the web application independent and connects deterministic inventory, source parsing, quality findings, and filesystem-free health scoring to the hardened acquisition worker with cleanup-before-finalization:
 
@@ -179,8 +179,17 @@ The following rules apply now and to every future milestone:
 - The API and worker reach PostgreSQL and Redis over separate internal networks. Only the worker joins its egress network; Docker Compose does not enforce a domain-based GitHub allowlist.
 - PostgreSQL and Redis development ports bind only to host loopback. The worker source bind mount is limited to read-only application source.
 - GitHub Actions independently verifies backend formatting, linting, typing, and tests, plus frontend linting, typing, tests, and production build.
+- Production builds use standalone web, API, and worker targets. Application containers are
+  non-root and read-only with explicit tmpfs writes and resource limits.
+- A one-shot Alembic service owns production migrations before API and worker startup. `/health`
+  remains dependency-free liveness; `/ready` performs bounded PostgreSQL and Redis checks.
+- Browser E2E and production image builds run as separate CI jobs without external repository or
+  registry dependencies.
 
-Commands and local prerequisites are documented in the repository README. Architecture changes that alter component ownership, deployment boundaries, data retention, or safety guarantees require an ADR.
+Commands and local prerequisites are documented in the repository README. Provider-independent
+deployment, backup, rollback, and smoke guidance is in `docs/deployment.md`. Architecture changes
+that alter component ownership, deployment boundaries, data retention, or safety guarantees require
+an ADR.
 
 ## Evolution constraints
 

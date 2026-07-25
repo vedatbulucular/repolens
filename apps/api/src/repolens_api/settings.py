@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 from tempfile import gettempdir
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import model_validator
@@ -25,9 +26,11 @@ class Settings(BaseSettings):
     )
 
     debug: bool = False
+    environment: Literal["development", "test", "production"] = "development"
     frontend_origin: str = "http://localhost:3000"
     database_url: str = "postgresql+asyncpg://repolens:repolens-local@localhost:5432/repolens"
     redis_url: str = "redis://localhost:6379/0"
+    readiness_timeout_seconds: float = 2.0
     broker_visibility_timeout_seconds: int = 300
     acquisition_timeout_seconds: int = 60
     max_repository_bytes: int = 104_857_600
@@ -83,6 +86,22 @@ class Settings(BaseSettings):
             or frontend_origin.fragment
         ):
             raise ValueError("frontend origin must be an HTTP origin")
+        if not 0 < self.readiness_timeout_seconds <= 30:
+            raise ValueError("readiness timeout must be between 0 and 30 seconds")
+        if self.environment == "production":
+            database = urlsplit(self.database_url)
+            redis = urlsplit(self.redis_url)
+            local_hosts = {"localhost", "127.0.0.1", "::1"}
+            if self.debug:
+                raise ValueError("debug must be disabled in production")
+            if frontend_origin.scheme != "https":
+                raise ValueError("frontend origin must use HTTPS in production")
+            if database.scheme != "postgresql+asyncpg" or not database.hostname:
+                raise ValueError("production database URL must use postgresql+asyncpg")
+            if redis.scheme not in {"redis", "rediss"} or not redis.hostname:
+                raise ValueError("production Redis URL must use redis or rediss")
+            if database.hostname in local_hosts or redis.hostname in local_hosts:
+                raise ValueError("production dependency URLs cannot use loopback hosts")
         if self.broker_visibility_timeout_seconds <= 0:
             raise ValueError("broker visibility timeout must be positive")
         positive_limits = (

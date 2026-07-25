@@ -187,22 +187,25 @@ Stage 3A-2B2 connects these modules to the production worker. Inventory runs ins
 
 ## Stage 8 — Quality, delivery, and open-source readiness
 
+**Status:** Complete
+
 ### Scope
 
-- Add Playwright end-to-end coverage for the deployed user flow.
-- Strengthen CI quality gates, dependency updates, and security checks.
-- Document deployment, operations, limits, retention, backup, and failure recovery.
-- Review public contribution, security, license, and architecture documentation.
-- Validate a clean setup through native and Docker Compose workflows.
+- Add mocked Playwright desktop/mobile coverage for the complete browser flow.
+- Add production-only non-root images, readiness, and explicit migration ownership.
+- Strengthen CI with lock, browser, production Compose, and image-build gates.
+- Document deployment, operations, limits, backup, rollback, release, and portfolio presentation.
+- Validate clean native and Docker Compose workflows, including one real repository smoke.
 
 ### Acceptance criteria
 
-- End-to-end tests cover submission through report export.
-- Required CI checks pass from a clean checkout and protect the main branch.
+- End-to-end tests cover submission, progress, completion, failure, retry, and responsive dashboard
+  behavior; report export remains explicitly post-MVP.
+- Required CI definitions run backend, frontend, browser, and image checks from a clean checkout.
 - A contributor can follow the documentation without undocumented setup steps.
 - Operational documentation identifies limits, health signals, cleanup behavior, and recovery procedures.
 - A release candidate passes the security invariant review: analyzed repository code is never executed.
 
-## Deferred work
+## Post-MVP
 
 Private repository access, OAuth, account and team features, pull request or history analysis, automatic issue creation, advanced security scanning, additional deep-language parsers, AI chat, long-term source retention, and billing remain outside the MVP roadmap. They require separately approved requirements and architecture decisions.

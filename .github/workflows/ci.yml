@@ -28,6 +28,9 @@ jobs:
       - name: Install Python
         run: uv python install 3.12
 
+      - name: Check backend lockfile
+        run: uv --directory apps/api lock --check
+
       - name: Install backend dependencies
         run: uv --directory apps/api sync --locked --all-groups
 
@@ -74,3 +77,73 @@ jobs:
 
       - name: Build frontend
         run: pnpm build:web
+
+  browser:
+    name: Browser E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm --dir apps/web exec playwright install --with-deps chromium
+
+      - name: Run mocked browser scenarios
+        run: pnpm --dir apps/web test:e2e
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
+  containers:
+    name: Production image builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate production Compose
+        env:
+          NEXT_PUBLIC_API_BASE_URL: https://api.example.com
+          REPOLENS_API_FRONTEND_ORIGIN: https://app.example.com
+          REPOLENS_API_DATABASE_URL: postgresql+asyncpg://repolens:placeholder@postgres:5432/repolens
+          REPOLENS_API_REDIS_URL: redis://redis:6379/0
+          POSTGRES_DB: repolens
+          POSTGRES_USER: repolens
+          POSTGRES_PASSWORD: placeholder
+        run: docker compose -f compose.production.yaml config --quiet
+
+      - name: Build API image
+        run: docker build --target production --tag repolens-api:ci apps/api
+
+      - name: Build worker image
+        run: docker build --target worker-production --tag repolens-worker:ci apps/api
+
+      - name: Build web image
+        run: >-
+          docker build
+          --file apps/web/Dockerfile
+          --target production
+          --build-arg NEXT_PUBLIC_API_BASE_URL=https://api.example.com
+          --tag repolens-web:ci
+          .
