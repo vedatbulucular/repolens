@@ -1,6 +1,10 @@
 # RepoLens
 
-RepoLens is an open-source, AI-assisted platform for analyzing public GitHub repositories and helping developers understand unfamiliar codebases. Its planned analysis engine combines deterministic rules, file inspection, syntax-tree parsing, measurable signals, and explainable scoring. AI may later explain verified results, but it will not be the source of facts about a repository.
+[![CI](https://github.com/vedatbulucular/repolens/actions/workflows/ci.yml/badge.svg)](https://github.com/vedatbulucular/repolens/actions/workflows/ci.yml)
+
+RepoLens is an open-source platform for analyzing public GitHub repositories and helping developers
+understand unfamiliar codebases. It combines deterministic rules, bounded file inspection,
+syntax-tree parsing, measurable signals, and explainable scoring without executing repository code.
 
 ## Purpose
 
@@ -12,11 +16,26 @@ RepoLens is intended to help students, junior developers, open-source maintainer
 - Which maintainability improvements should be prioritized?
 - How was the repository health score calculated?
 
+## Key features
+
+- Canonical public GitHub URL validation and asynchronous analysis lifecycle.
+- Hardened acquisition without hooks, submodules, LFS smudging, prompts, or repository-code
+  execution.
+- Deterministic inventory, technology, entry-point, and source-structure extraction.
+- Evidence-backed findings and explainable health scoring across six categories.
+- Typed schema v1–v4 API and accessible, responsive dashboard.
+- Non-root production images, explicit migration ownership, readiness checks, and CI quality gates.
+
 ## Development status
 
-RepoLens has completed **Stage 7: frontend analysis dashboard**. The repository now provides the full anonymous public-repository flow from URL submission through queued/processing status to an accessible completed-result dashboard.
+RepoLens has completed **Stage 8: production and release readiness** and is preparing the `0.1.0`
+MVP. The repository provides the full anonymous public-repository flow from URL submission through
+queued/processing status to an accessible completed-result dashboard.
 
-The dashboard submits public GitHub URLs to the typed API, polls one analysis at a time, stops on terminal states, and renders schema version 4 repository facts, findings, warnings, code structure, category scores, health band, and confidence. Versions 1 through 3 degrade safely with a legacy-result notice. The worker and deterministic analysis guarantees remain unchanged. Report exports, authentication, analysis history, vulnerability analysis, and AI processing remain unimplemented.
+The production reference adds standalone images, non-root containment, a one-shot migration role,
+dependency readiness, mocked browser CI, deployment guidance, and a release checklist. Report
+exports, authentication, analysis history, private repositories, vulnerability analysis, and
+generated explanations remain outside the MVP.
 
 ## Technology stack
 
@@ -24,6 +43,7 @@ The dashboard submits public GitHub URLs to the typed API, polls one analysis at
 | --- | --- |
 | Web | Next.js, React, TypeScript, Tailwind CSS |
 | Web quality | ESLint, TypeScript, Vitest, Testing Library |
+| Browser E2E | Playwright |
 | API | FastAPI, Python, Pydantic Settings, SQLAlchemy, Alembic, Python AST, Tree-sitter |
 | API quality | Ruff, mypy, pytest |
 | Package management | pnpm for the web app, uv for the API |
@@ -31,7 +51,17 @@ The dashboard submits public GitHub URLs to the typed API, polls one analysis at
 | Local infrastructure | Docker Compose |
 | Continuous integration | GitHub Actions |
 
-Final report exports, authentication, analysis history, and AI explanations remain planned.
+## Analysis pipeline
+
+```text
+Browser -> FastAPI -> PostgreSQL analysis row -> Redis/Celery worker
+        -> bounded Git acquisition -> deterministic inventory and parsers
+        -> fixed quality findings -> explainable scoring -> schema v4 result
+        -> accessible dashboard
+```
+
+PostgreSQL is the lifecycle source of truth. Repository snapshots exist only in bounded worker
+tmpfs, are treated as untrusted data, and are removed before result completion.
 
 ## Repository structure
 
@@ -43,11 +73,15 @@ repolens/
 |-- docs/
 |   |-- decisions/              # Architecture decision records
 |   |-- architecture.md         # Current and planned system boundaries
+|   |-- deployment.md           # Provider-independent production guidance
 |   |-- development-roadmap.md  # Stages 0-8 and acceptance criteria
+|   |-- release-checklist.md    # 0.1.0 release evidence
 |   `-- product-requirements.md # MVP scope and product constraints
 |-- .github/workflows/          # Continuous integration
 |-- .env.example                # Documented local defaults; no secrets
+|-- .env.production.example     # Production variable contract; placeholders only
 |-- compose.yaml                # Web, API, worker, PostgreSQL, and Redis services
+|-- compose.production.yaml     # Production container reference
 |-- AGENTS.md                   # Persistent repository instructions
 |-- CONTRIBUTING.md             # Contribution workflow
 `-- README.md
@@ -107,7 +141,9 @@ Start all services:
 docker compose up
 ```
 
-The web application is available at `http://localhost:3000`. The API health endpoint is available at `http://localhost:8000/health`, and interactive API documentation is available at `http://localhost:8000/docs`. The worker has no public port.
+The web application is available at `http://localhost:3000`. API liveness is available at
+`http://localhost:8000/health`, dependency readiness at `http://localhost:8000/ready`, and
+interactive API documentation at `http://localhost:8000/docs`. The worker has no public port.
 
 The browser uses `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:8000`) as its single API base URL. The API permits only `REPOLENS_API_FRONTEND_ORIGIN` (default `http://localhost:3000`) for browser CORS requests. Change both values together when using custom local ports or origins.
 
@@ -120,6 +156,23 @@ docker compose down
 ```
 
 Add `--volumes` only when you deliberately want to delete local PostgreSQL and Redis development data.
+
+## Production container reference
+
+`compose.production.yaml` uses production-only images, a one-shot migration service, exact
+environment requirements, non-root application users, read-only filesystems, and bounded
+resources. It is a deployment reference, not a substitute for managed secrets, network controls,
+backups, or TLS termination.
+
+```bash
+cp .env.production.example .env.production
+# Replace every CHANGE_ME through a secure secret workflow.
+docker compose --env-file .env.production -f compose.production.yaml config
+docker compose --env-file .env.production -f compose.production.yaml up -d
+```
+
+Read the [deployment guide](docs/deployment.md) first. Never use development credentials or
+localhost origins in production.
 
 ## Run without Docker
 
@@ -271,6 +324,28 @@ The default acquisition limits are 60 seconds, 100 MiB of checked-out regular fi
 
 Celery acknowledges tasks after successful finalization and re-delivers worker-lost tasks. The Redis visibility timeout defaults to 300 seconds, while PostgreSQL remains the source of truth for analysis state. Claim, external repository work, and finalization use separate short database-session boundaries. Cleanup finishes before the single transaction that persists the result and marks the analysis completed. A normal SIGTERM initiates Celery warm shutdown and gives active work time to clean its workspace.
 
+## Demo repository examples
+
+These public repositories are useful demonstrations; their contents can change, so expected score
+values are intentionally not fixed:
+
+- `https://github.com/octocat/Hello-World` — very small repository and minimal-result states.
+- `https://github.com/pallets/flask` — Python structure, documentation, tests, and packaging.
+- `https://github.com/expressjs/express` — JavaScript structure, manifests, tests, and automation.
+
+CI uses mocked API routes and never depends on these repositories. A real repository is used only
+for an explicit local or deployment smoke test.
+
+## Dashboard and screenshots
+
+The dashboard shows health score and band, confidence, six category scores, quality findings,
+positive signals, repository metrics, languages, technologies, important files, entry points,
+source structure, and bounded warnings. It never renders source bodies or repository commands.
+
+Screenshot recommendations are documented in
+[docs/screenshots/README.md](docs/screenshots/README.md). There are intentionally no placeholder
+or broken screenshot links.
+
 ## Quality checks
 
 Run all backend and frontend lint checks from the repository root:
@@ -310,9 +385,22 @@ docker compose config
 6. **Stage 5 — Quality findings (complete):** deterministic evidence-backed findings, positive signals, safe recommendations, and schema version 3.
 7. **Stage 6 — Repository health scoring (complete):** deterministic category and overall scores, health bands, applied-rule explanations, confidence/coverage, and schema version 4.
 8. **Stage 7 — Dashboard (complete):** URL submission, lifecycle polling, safe errors, responsive schema v1–4 result presentation, accessibility, and frontend E2E coverage.
-9. **Stage 8 — Release readiness:** end-to-end tests, quality gates, deployment guidance, and open-source hardening.
+9. **Stage 8 — Release readiness (complete):** production images, readiness, migration ownership,
+   CI browser/image gates, deployment/release guidance, and portfolio documentation.
 
 See the [development roadmap](docs/development-roadmap.md) for milestone boundaries and acceptance criteria.
+
+## MVP limitations and post-MVP roadmap
+
+RepoLens 0.1.0 supports public GitHub repositories and deterministic Python,
+TypeScript/JavaScript-oriented analysis. It does not provide accounts, private repository access,
+history, exports, vulnerability scanning, scheduled analysis, repository comparison, or generated
+explanations. Health scores are onboarding/readiness heuristics, not security or absolute
+software-quality assessments.
+
+Post-MVP work requires separately approved product and security decisions. See the
+[roadmap](docs/development-roadmap.md), [0.1.0 changelog](CHANGELOG.md), and
+[release checklist](docs/release-checklist.md).
 
 ## Security principle
 
@@ -321,6 +409,9 @@ See the [development roadmap](docs/development-roadmap.md) for milestone boundar
 ## Contributing
 
 Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Keep changes within the active milestone, include tests for behavior changes, and explain the purpose of any new dependency.
+
+For a concise project presentation, see the bilingual
+[portfolio summary](docs/portfolio-summary.md).
 
 ## License
 

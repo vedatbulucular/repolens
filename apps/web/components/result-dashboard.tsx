@@ -22,7 +22,7 @@ export function ResultDashboard({ result }: { result: AnalysisResult }) {
             View verified GitHub repository
           </a>
         </div>
-        <Link className="button-secondary" href="/">Start a new analysis</Link>
+        <Link className="button-secondary" href="/">Analyze another repository</Link>
       </header>
 
       {legacy ? (

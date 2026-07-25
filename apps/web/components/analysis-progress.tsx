@@ -30,6 +30,12 @@ export function AnalysisProgress({
       <p className="mt-5 text-sm tabular-nums text-slate-300">
         Elapsed: {Math.floor(elapsedSeconds / 60)}:{String(elapsedSeconds % 60).padStart(2, "0")}
       </p>
+      {elapsedSeconds >= 60 ? (
+        <p className="mx-auto mt-3 max-w-lg text-xs leading-5 text-slate-500">
+          Larger repositories can take several minutes. You can leave this tab open while the
+          bounded analysis continues.
+        </p>
+      ) : null}
     </section>
   );
 }

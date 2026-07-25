@@ -1,5 +1,8 @@
 """Tests for the API health endpoint."""
 
+from unittest.mock import AsyncMock
+
+import pytest
 from fastapi.testclient import TestClient
 
 from repolens_api.main import app
@@ -16,6 +19,42 @@ def test_health_returns_service_status() -> None:
         "service": "repolens-api",
         "version": "0.1.0",
     }
+
+
+def test_readiness_reports_safe_dependency_states(monkeypatch: pytest.MonkeyPatch) -> None:
+    check = AsyncMock(return_value=("ok", "ok"))
+    monkeypatch.setattr("repolens_api.main.check_dependencies", check)
+
+    response = client.get("/ready")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ready",
+        "service": "repolens-api",
+        "version": "0.1.0",
+        "checks": {"database": "ok", "redis": "ok"},
+    }
+
+
+def test_readiness_failure_never_leaks_connection_details(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    check = AsyncMock(return_value=("unavailable", "ok"))
+    monkeypatch.setattr("repolens_api.main.check_dependencies", check)
+
+    response = client.get("/ready")
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "status": "not_ready",
+        "service": "repolens-api",
+        "version": "0.1.0",
+        "checks": {"database": "unavailable", "redis": "ok"},
+    }
+    serialized = response.text.lower()
+    assert "postgresql" not in serialized
+    assert "password" not in serialized
+    assert "traceback" not in serialized
 
 
 def test_cors_allows_only_the_configured_frontend_origin() -> None:

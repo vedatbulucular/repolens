@@ -72,6 +72,22 @@ class HealthResponse(BaseModel):
     version: str
 
 
+class ReadinessChecksResponse(BaseModel):
+    """Safe dependency readiness states."""
+
+    database: Literal["ok", "unavailable"]
+    redis: Literal["ok", "unavailable"]
+
+
+class ReadinessResponse(BaseModel):
+    """Readiness response without connection or exception details."""
+
+    status: Literal["ready", "not_ready"]
+    service: str
+    version: str
+    checks: ReadinessChecksResponse
+
+
 class AnalysisCreateRequest(BaseModel):
     """Request body for a new analysis job."""
 

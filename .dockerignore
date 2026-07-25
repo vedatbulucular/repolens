@@ -9,6 +9,9 @@
 apps/api
 apps/web/__tests__
 apps/web/coverage
+apps/web/e2e
+apps/web/playwright-report
+apps/web/test-results
 docs
 .env
 .env.*
