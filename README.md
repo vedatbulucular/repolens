@@ -26,6 +26,43 @@ RepoLens is intended to help students, junior developers, open-source maintainer
 - Typed schema v1–v4 API and accessible, responsive dashboard.
 - Non-root production images, explicit migration ownership, readiness checks, and CI quality gates.
 
+## Screenshots
+
+### Analyze a public GitHub repository
+
+Submit a public GitHub repository URL to start a safe, deterministic analysis.
+
+![RepoLens repository analysis form](docs/screenshots/01-home.png)
+
+### Explainable repository health score
+
+RepoLens presents an overall health score, confidence level, and six weighted category scores.
+
+![RepoLens health score and category scores](docs/screenshots/02-health-score.png)
+
+### Actionable quality findings
+
+Improvement opportunities and verified positive signals are grouped by severity and category.
+
+![RepoLens quality findings](docs/screenshots/03-quality-findings.png)
+
+<details>
+<summary>View more dashboard screenshots</summary>
+
+### Repository overview and technology detection
+
+The dashboard summarizes files, directories, languages, technologies, important files, and entry points.
+
+![RepoLens repository overview](docs/screenshots/04-repository-overview.png)
+
+### Source structure analysis
+
+Supported Python, JavaScript, and TypeScript files are parsed without executing repository code.
+
+![RepoLens source structure analysis](docs/screenshots/05-code-structure.png)
+
+</details>
+
 ## Development status
 
 RepoLens has completed **Stage 8: production and release readiness** and is preparing the `0.1.0`
@@ -76,6 +113,7 @@ repolens/
 |   |-- deployment.md           # Provider-independent production guidance
 |   |-- development-roadmap.md  # Stages 0-8 and acceptance criteria
 |   |-- release-checklist.md    # 0.1.0 release evidence
+|   |-- screenshots/            # README and portfolio screenshots
 |   `-- product-requirements.md # MVP scope and product constraints
 |-- .github/workflows/          # Continuous integration
 |-- .env.example                # Documented local defaults; no secrets
@@ -336,15 +374,14 @@ values are intentionally not fixed:
 CI uses mocked API routes and never depends on these repositories. A real repository is used only
 for an explicit local or deployment smoke test.
 
-## Dashboard and screenshots
+## Dashboard
 
 The dashboard shows health score and band, confidence, six category scores, quality findings,
 positive signals, repository metrics, languages, technologies, important files, entry points,
 source structure, and bounded warnings. It never renders source bodies or repository commands.
 
-Screenshot recommendations are documented in
-[docs/screenshots/README.md](docs/screenshots/README.md). There are intentionally no placeholder
-or broken screenshot links.
+The screenshots above demonstrate a real public-repository analysis. Additional screenshot guidance
+is available in [docs/screenshots/README.md](docs/screenshots/README.md).
 
 ## Quality checks
 
